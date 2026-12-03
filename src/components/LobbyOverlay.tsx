@@ -2298,7 +2298,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                       <div className="min-w-0">
                         <div className="text-xs font-black text-amber-300 flex items-center gap-1.5">
                           <Mail className="w-3.5 h-3.5" />
-                          ক্লাউড অ্যাকাউন্ট ({authProviderLabel || 'Firebase'})
+                          ক্যাপ্টেন অ্যাকাউন্ট ({authProviderLabel === 'Google' ? 'Google' : 'ইমেইল'})
                         </div>
                         <div className="text-[11px] text-cyan-200 truncate">{userEmail || 'লগইন সক্রিয়'}</div>
                       </div>

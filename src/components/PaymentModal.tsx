@@ -120,8 +120,8 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
       setTrxId('');
       setSubmitSuccess(true);
       onToast?.('পেমেন্ট রিকোয়েস্ট জমা হয়েছে! অ্যাডমিন অ্যাপ্রুভ করলেই কয়েন যোগ হবে।');
-    } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'রিকোয়েস্ট পাঠাতে সমস্যা হয়েছে।');
+    } catch {
+      setFormError('রিকোয়েস্ট পাঠাতে সমস্যা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।');
     } finally {
       setSubmitting(false);
     }

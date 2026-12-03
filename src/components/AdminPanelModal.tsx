@@ -97,8 +97,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ adminEmail, on
     try {
       await savePaymentConfig(configForm);
       onToast?.('বিকাশ ও নগদ নাম্বার সংরক্ষণ হয়েছে!');
-    } catch (err) {
-      onToast?.(err instanceof Error ? err.message : 'সেভ করা যায়নি');
+    } catch {
+      onToast?.('নাম্বার সেভ করা যায়নি। আবার চেষ্টা করুন।');
     } finally {
       setSavingCfg(false);
     }
@@ -113,8 +113,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ adminEmail, on
           ? `${req.playerName}-এর অ্যাকাউন্টে +${req.coins.toLocaleString()} কয়েন জমা হয়েছে!`
           : `রিকোয়েস্টটি রিজেক্ট করা হয়েছে।`
       );
-    } catch (err) {
-      onToast?.(err instanceof Error ? err.message : 'অপারেশন ব্যর্থ হয়েছে');
+    } catch {
+      onToast?.('অপারেশন সম্পন্ন করা যায়নি। আবার চেষ্টা করুন।');
     } finally {
       setBusyReqId(null);
     }
@@ -125,8 +125,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ adminEmail, on
     try {
       await adminAdjustUserBalance(player.uid, { coinsDelta });
       onToast?.(`${player.displayName}-কে +${coinsDelta} কয়েন পাঠানো হয়েছে!`);
-    } catch (err) {
-      onToast?.(err instanceof Error ? err.message : 'কয়েন পাঠানো যায়নি');
+    } catch {
+      onToast?.('কয়েন পাঠানো যায়নি। আবার চেষ্টা করুন।');
     } finally {
       setBusyUid(null);
     }

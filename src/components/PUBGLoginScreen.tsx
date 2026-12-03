@@ -8,15 +8,20 @@ interface PUBGLoginScreenProps {
 
 function mapFirebaseAuthError(err: unknown): string {
   const code = (err as { code?: string })?.code || '';
-  const msg = err instanceof Error ? err.message : String(err);
   if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
     return 'গুগল লগইন পপ-আপ বন্ধ করা হয়েছে। আবার চেষ্টা করুন।';
   }
+  if (code === 'auth/popup-blocked') {
+    return 'ব্রাউজার পপ-আপ ব্লক করেছে। পপ-আপ অনুমতি দিয়ে আবার চেষ্টা করুন।';
+  }
   if (code === 'auth/operation-not-allowed') {
-    return 'ইমেইল/পাসওয়ার্ড লগইন Firebase Console-এ এখনো চালু করা হয়নি। এখন গুগল (Google) দিয়ে প্রবেশ করুন অথবা Firebase Console → Authentication → Sign-in method থেকে Email/Password চালু করুন।';
+    return 'ইমেইল/পাসওয়ার্ড লগইন সাময়িকভাবে বন্ধ আছে। অনুগ্রহ করে গুগল (Gmail) দিয়ে প্রবেশ করুন।';
   }
   if (code === 'auth/email-already-in-use') {
     return 'এই ইমেইল দিয়ে আগেই অ্যাকাউন্ট তৈরি করা আছে। সাইন ইন করুন।';
+  }
+  if (code === 'auth/account-exists-with-different-credential') {
+    return 'এই ইমেইল দিয়ে অন্য মাধ্যমে অ্যাকাউন্ট রয়েছে। গুগল অথবা সঠিক মাধ্যম দিয়ে প্রবেশ করুন।';
   }
   if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
     return 'ইমেইল বা পাসওয়ার্ড সঠিক নয়।';
@@ -27,10 +32,13 @@ function mapFirebaseAuthError(err: unknown): string {
   if (code === 'auth/invalid-email') {
     return 'সঠিক ইমেইল ঠিকানা লিখুন।';
   }
+  if (code === 'auth/too-many-requests') {
+    return 'অতিরিক্ত চেষ্টার কারণে সাময়িকভাবে ব্লক করা হয়েছে। কিছুক্ষণ পর চেষ্টা করুন।';
+  }
   if (code === 'auth/network-request-failed') {
     return 'ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।';
   }
-  return msg || 'লগইন করতে সমস্যা হয়েছে। আবার চেষ্টা করুন।';
+  return 'লগইন করতে সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।';
 }
 
 export const PUBGLoginScreen: React.FC<PUBGLoginScreenProps> = ({ onSuccess }) => {
@@ -270,8 +278,8 @@ export const PUBGLoginScreen: React.FC<PUBGLoginScreenProps> = ({ onSuccess }) =
           )}
 
           <div className="pt-2 border-t border-slate-700/70 flex items-center justify-between text-[10px] text-slate-400 font-semibold">
-            <span>Firebase Persistent Auth</span>
-            <span>Logout না করা পর্যন্ত লগইন থাকবে</span>
+            <span>সুরক্ষিত ক্যাপ্টেন অ্যাকাউন্ট</span>
+            <span>লগআউট না করা পর্যন্ত সংযুক্ত থাকবে</span>
           </div>
         </div>
       </div>

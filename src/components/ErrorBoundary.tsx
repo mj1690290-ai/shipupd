@@ -10,15 +10,14 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
   state: State = { hasError: false, message: '' };
 
   static getDerivedStateFromError(error: Error): State {
-    let readable = error.message || 'একটি অপ্রত্যাশিত ত্রুটি ঘটেছে।';
-    try {
-      const parsed = JSON.parse(error.message) as { error?: string; operationType?: string; path?: string };
-      if (parsed?.error) {
-        readable = `${parsed.error} (${parsed.operationType || 'op'}: ${parsed.path || 'db'})`;
-      }
-    } catch {
-      // Plain error message
-    }
+    const raw = error.message || '';
+    const isInternal =
+      !raw ||
+      raw.trim().startsWith('{') ||
+      /firebase|firestore|permission|auth|users\/|coinRequests\//i.test(raw);
+    const readable = isInternal
+      ? 'সার্ভারের সাথে সংযোগে সাময়িক সমস্যা হয়েছে। অনুগ্রহ করে রিলোড করে আবার চেষ্টা করুন।'
+      : raw;
     return { hasError: true, message: readable };
   }
 
