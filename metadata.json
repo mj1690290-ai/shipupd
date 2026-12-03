@@ -1,0 +1,6 @@
+{
+  "name": "River Ship Simulator HD",
+  "description": "3D River Cargo Ship Simulator with 6 ports, realistic highways, cable-stayed bridges, autonomous AI fleet, and 3D satellite map.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

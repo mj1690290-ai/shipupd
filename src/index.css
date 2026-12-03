@@ -1,0 +1,403 @@
+@import "tailwindcss";
+
+:root {
+  --fg: #eef6fa;
+  --acc: #5ce1ff;
+  --gold: #ffd166;
+  --emerald: #35d49a;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: #061320;
+  color: var(--fg);
+  font-family: system-ui, -apple-system, "Noto Sans Bengali", "Segoe UI", sans-serif;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.game-canvas-host {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+}
+
+.game-canvas-host canvas {
+  width: 100% !important;
+  height: 100% !important;
+  display: block;
+  touch-action: none;
+}
+
+/* Crisp tabular numbers for maritime instruments */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Touch controls styling */
+.hud-surface {
+  background: linear-gradient(155deg, rgba(7, 24, 42, 0.88), rgba(4, 14, 26, 0.92));
+  border: 1px solid rgba(92, 225, 255, 0.28);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.tb-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(16, 42, 68, 0.72);
+  color: #e8f6ff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.12s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.tb-btn:hover {
+  background: rgba(28, 68, 106, 0.88);
+  border-color: rgba(92, 225, 255, 0.45);
+}
+
+.tb-btn:active {
+  transform: scale(0.92);
+}
+
+.tb-btn.on {
+  background: linear-gradient(135deg, #169853, #117a42);
+  border-color: rgba(82, 247, 156, 0.65);
+  color: #ffffff;
+  box-shadow: 0 0 12px rgba(45, 212, 115, 0.45);
+}
+
+.tb-btn.warn {
+  background: linear-gradient(135deg, #c23b2b, #96281c);
+  border-color: rgba(255, 130, 120, 0.5);
+  color: #ffffff;
+}
+
+.tb-btn.gold {
+  background: linear-gradient(135deg, #d4941c, #ad710d);
+  border-color: rgba(255, 209, 102, 0.65);
+  color: #ffffff;
+}
+
+.tb-btn-sm {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(16, 42, 68, 0.72);
+  color: #e8f6ff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.12s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.tb-btn-sm:hover {
+  background: rgba(28, 68, 106, 0.88);
+  border-color: rgba(92, 225, 255, 0.45);
+}
+
+.tb-btn-sm:active {
+  transform: scale(0.92);
+}
+
+.tb-btn-sm.on {
+  background: linear-gradient(135deg, #169853, #117a42);
+  border-color: rgba(82, 247, 156, 0.65);
+  color: #ffffff;
+}
+
+.tb-btn-sm.gold {
+  background: linear-gradient(135deg, #d4941c, #ad710d);
+  border-color: rgba(255, 209, 102, 0.65);
+  color: #ffffff;
+}
+
+.throttle-rail {
+  position: relative;
+  width: 68px;
+  height: 174px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(10, 26, 42, 0.92), rgba(6, 15, 26, 0.96));
+  border: 1.5px solid #c99d4a;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+  touch-action: none;
+}
+
+.throttle-slot {
+  position: absolute;
+  left: 14px;
+  top: 14px;
+  bottom: 14px;
+  width: 8px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #1ecc71 0%, #5ce1ff 55%, #f0ad4e 71%, #e74c3c 100%);
+  opacity: 0.62;
+  pointer-events: none;
+}
+
+.throttle-stop-line {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: 71.4%;
+  height: 0;
+  border-top: 2px dashed rgba(255, 209, 102, 0.75);
+  pointer-events: none;
+}
+
+.throttle-knob {
+  position: absolute;
+  left: 5px;
+  right: 5px;
+  height: 26px;
+  margin-bottom: -13px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #ffe08a, #b58328);
+  border: 2px solid #2b1d07;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.throttle-knob::after {
+  content: '';
+  width: 24px;
+  height: 4px;
+  border-radius: 2px;
+  background: #3b2608;
+  opacity: 0.75;
+}
+
+@media (orientation: portrait) and (pointer: coarse) {
+  .portrait-warning-visible {
+    display: flex !important;
+  }
+}
+
+/* River Ship Simulator Lobby Styling */
+.lobby-blue-panel {
+  background: linear-gradient(180deg, rgba(16, 86, 176, 0.92) 0%, rgba(7, 46, 108, 0.94) 55%, rgba(4, 28, 72, 0.96) 100%);
+  border: 1.5px solid rgba(98, 212, 255, 0.72);
+  box-shadow: 0 6px 20px rgba(0, 12, 34, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.lobby-blue-btn {
+  background: linear-gradient(180deg, #2792ff 0%, #1064db 48%, #073f98 100%);
+  border: 1.5px solid rgba(118, 224, 255, 0.85);
+  box-shadow: 0 5px 16px rgba(0, 18, 48, 0.5), inset 0 1.5px 0 rgba(255, 255, 255, 0.45);
+}
+
+.lobby-blue-btn:hover {
+  background: linear-gradient(180deg, #3da0ff 0%, #1974f0 48%, #0b4db3 100%);
+  border-color: #9ceeff;
+}
+
+.lobby-gold-btn {
+  background: linear-gradient(180deg, #fff068 0%, #ffc914 48%, #e28600 100%);
+  border: 2px solid #fff5b2;
+  box-shadow: 0 6px 22px rgba(255, 180, 10, 0.48), inset 0 2px 0 rgba(255, 255, 255, 0.7);
+}
+
+.lobby-gold-btn:hover {
+  background: linear-gradient(180deg, #fff688 0%, #ffd42e 48%, #ef9608 100%);
+}
+
+.lobby-title-gold {
+  background: linear-gradient(180deg, #fff8b8 0%, #ffd43b 52%, #f59f00 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 2px 3px rgba(0, 12, 36, 0.92));
+}
+
+.lobby-logo-arch {
+  background: linear-gradient(180deg, #1d86f0 0%, #0b4db3 58%, #062b6b 100%);
+  border: 2px solid rgba(114, 224, 255, 0.9);
+  border-radius: 999px / 44px;
+  box-shadow: 0 8px 24px rgba(0, 14, 42, 0.72), inset 0 2px 0 rgba(255, 255, 255, 0.42);
+}
+
+.lobby-ribbon-arch {
+  background: linear-gradient(180deg, #1b83ec 0%, #0a49ad 65%, #052c6e 100%);
+  border: 1.5px solid rgba(110, 220, 255, 0.8);
+  border-bottom: 0;
+  border-radius: 28px 28px 0 0;
+  box-shadow: 0 -4px 18px rgba(0, 14, 42, 0.52), inset 0 1.5px 0 rgba(255, 255, 255, 0.35);
+}
+
+.lobby-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 7px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(14, 165, 233, 0.45), rgba(250, 204, 21, 0.65));
+  outline: none;
+  cursor: pointer;
+}
+
+.lobby-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fff59e, #f59f00);
+  border: 2px solid #0f172a;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+  cursor: pointer;
+}
+
+.lobby-range::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fff59e, #f59f00);
+  border: 2px solid #0f172a;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+  cursor: pointer;
+}
+
+@keyframes lobbyGloryPulse {
+  0%, 100% {
+    box-shadow: 0 0 14px rgba(56, 189, 248, 0.55), 0 0 28px rgba(250, 204, 21, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+    transform: translateY(0px);
+  }
+  50% {
+    box-shadow: 0 0 22px rgba(56, 189, 248, 0.85), 0 0 38px rgba(250, 204, 21, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+    transform: translateY(-1px);
+  }
+}
+
+@keyframes lobbyGloryYoutube {
+  0%, 100% {
+    box-shadow: 0 0 14px rgba(244, 63, 94, 0.55), 0 0 28px rgba(250, 204, 21, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+    transform: translateY(0px);
+  }
+  50% {
+    box-shadow: 0 0 22px rgba(244, 63, 94, 0.88), 0 0 38px rgba(250, 204, 21, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+    transform: translateY(-1px);
+  }
+}
+
+.lobby-glory-fb {
+  background: linear-gradient(135deg, rgba(24, 119, 242, 0.94) 0%, rgba(12, 74, 178, 0.96) 100%);
+  border: 1.5px solid rgba(147, 219, 255, 0.9);
+  animation: lobbyGloryPulse 2.6s ease-in-out infinite;
+}
+
+.lobby-glory-yt {
+  background: linear-gradient(135deg, rgba(230, 33, 23, 0.95) 0%, rgba(159, 18, 57, 0.96) 100%);
+  border: 1.5px solid rgba(254, 202, 202, 0.9);
+  animation: lobbyGloryYoutube 2.6s ease-in-out infinite 0.9s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lobby-glory-fb,
+  .lobby-glory-yt,
+  .splash-ship-bob,
+  .splash-wave-front,
+  .splash-helm-spin,
+  .splash-scan-beam,
+  .splash-smoke-1,
+  .splash-smoke-2 {
+    animation: none !important;
+  }
+}
+
+@keyframes splashBob {
+  0%, 100% {
+    transform: translateY(0px) rotate(-0.8deg);
+  }
+  50% {
+    transform: translateY(-5px) rotate(1deg);
+  }
+}
+
+@keyframes splashWaveSlide {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes splashHelmRotate {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes splashScan {
+  0% {
+    transform: translateX(-140%);
+  }
+  100% {
+    transform: translateX(480%);
+  }
+}
+
+@keyframes splashSmoke {
+  0% {
+    opacity: 0.8;
+    transform: translate(0, 0) scale(0.7);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-18px, -22px) scale(1.9);
+  }
+}
+
+.splash-sun-glow {
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.24) 0%, rgba(251, 191, 36, 0.12) 38%, transparent 72%);
+}
+
+.splash-ship-bob {
+  animation: splashBob 2.6s ease-in-out infinite;
+}
+
+.splash-wave-front {
+  animation: splashWaveSlide 2.8s linear infinite;
+}
+
+.splash-helm-spin {
+  animation: splashHelmRotate 16s linear infinite;
+}
+
+.splash-scan-beam {
+  animation: splashScan 2.2s ease-in-out infinite;
+}
+
+.splash-smoke-1 {
+  animation: splashSmoke 1.7s ease-out infinite;
+}
+
+.splash-smoke-2 {
+  animation: splashSmoke 1.7s ease-out infinite 0.75s;
+}
+
