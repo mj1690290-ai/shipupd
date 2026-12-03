@@ -1,0 +1,260 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Pillar 3: Hardened Global Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdminUid() {
+      return isSignedIn() && request.auth.uid == 'hj544HQvryO9gzoOgpnsA3T49O93';
+    }
+
+    function isVerifiedAdminEmail() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && (
+          request.auth.token.email == 'coctamim588@gmail.com'
+          || request.auth.token.email == 'coctamim5588@gmail.com'
+        );
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        isAdminUid()
+        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        || isVerifiedAdminEmail()
+      );
+    }
+
+    function isValidListBounded(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || arr[0] is string || arr[0] is int);
+    }
+
+    function isValidUserPayload(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'email', 'provider', 'role',
+          'level', 'xp', 'xpToNext', 'taka', 'coins', 'diamonds',
+          'shipScaleLevel', 'enginePowerLevel', 'charSpeedLevel',
+          'hullArmorLevel', 'fuelCapLevel', 'cargoBonusLevel',
+          'selectedShipId', 'unlockedShips', 'selectedCharId',
+          'unlockedChars', 'selectedMapIdx', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'photoURL', 'provider', 'role',
+          'phoneNumber', 'customShipName', 'companyName',
+          'level', 'xp', 'xpToNext', 'taka', 'coins', 'diamonds',
+          'shipScaleLevel', 'enginePowerLevel', 'charSpeedLevel',
+          'hullArmorLevel', 'fuelCapLevel', 'cargoBonusLevel',
+          'selectedShipId', 'unlockedShips', 'customShipColors',
+          'selectedCharId', 'unlockedChars', 'selectedMapIdx',
+          'lastDailyClaimMs', 'claimedAchievements', 'missions',
+          'stats', 'socialRewards', 'settings', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && isValidId(data.uid) && data.uid == uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && data.email is string && data.email.size() <= 140
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.provider is string && data.provider in ['google', 'email']
+        && data.role is string && data.role in ['player', 'admin']
+        && (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 24))
+        && (!('customShipName' in data) || (data.customShipName is string && data.customShipName.size() <= 32))
+        && (!('companyName' in data) || (data.companyName is string && data.companyName.size() <= 40))
+        && data.level is int && data.level >= 1 && data.level <= 500
+        && data.xp is number && data.xp >= 0 && data.xp <= 1000000
+        && data.xpToNext is number && data.xpToNext >= 60 && data.xpToNext <= 1000000
+        && data.taka is number && data.taka >= 0 && data.taka <= 100000000
+        && data.coins is number && data.coins >= 0 && data.coins <= 10000000
+        && data.diamonds is number && data.diamonds >= 0 && data.diamonds <= 1000000
+        && data.shipScaleLevel is int && data.shipScaleLevel >= 1 && data.shipScaleLevel <= 5
+        && data.enginePowerLevel is int && data.enginePowerLevel >= 1 && data.enginePowerLevel <= 5
+        && data.charSpeedLevel is int && data.charSpeedLevel >= 1 && data.charSpeedLevel <= 5
+        && data.hullArmorLevel is int && data.hullArmorLevel >= 1 && data.hullArmorLevel <= 5
+        && data.fuelCapLevel is int && data.fuelCapLevel >= 1 && data.fuelCapLevel <= 5
+        && data.cargoBonusLevel is int && data.cargoBonusLevel >= 1 && data.cargoBonusLevel <= 5
+        && data.selectedShipId is string && data.selectedShipId.size() >= 1 && data.selectedShipId.size() <= 40
+        && isValidListBounded(data.unlockedShips, 20)
+        && (!('customShipColors' in data) || (data.customShipColors is map && data.customShipColors.size() <= 16))
+        && data.selectedCharId is string && data.selectedCharId.size() >= 1 && data.selectedCharId.size() <= 40
+        && isValidListBounded(data.unlockedChars, 20)
+        && data.selectedMapIdx is int && data.selectedMapIdx >= 0 && data.selectedMapIdx <= 20
+        && (!('lastDailyClaimMs' in data) || (data.lastDailyClaimMs is number && data.lastDailyClaimMs >= 0))
+        && (!('claimedAchievements' in data) || isValidListBounded(data.claimedAchievements, 30))
+        && (!('missions' in data) || (data.missions is map && data.missions.size() <= 12))
+        && (!('stats' in data) || (data.stats is map && data.stats.size() <= 12))
+        && (!('socialRewards' in data) || (data.socialRewards is map && data.socialRewards.size() <= 8))
+        && (!('settings' in data) || (data.settings is map && data.settings.size() <= 16));
+    }
+
+    function isValidCoinRequest(data, requestId) {
+      return data.keys().hasAll([
+          'id', 'uid', 'userEmail', 'playerName', 'packageId', 'packageLabel',
+          'coins', 'amountTaka', 'method', 'senderNumber', 'recipientNumber',
+          'trxId', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'uid', 'userEmail', 'playerName', 'packageId', 'packageLabel',
+          'coins', 'amountTaka', 'method', 'senderNumber', 'recipientNumber',
+          'trxId', 'status', 'adminNote', 'reviewedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && isValidId(data.id) && data.id == requestId
+        && data.uid is string && isValidId(data.uid)
+        && data.userEmail is string && data.userEmail.size() <= 140
+        && data.playerName is string && data.playerName.size() >= 1 && data.playerName.size() <= 60
+        && data.packageId is string && data.packageId.size() >= 1 && data.packageId.size() <= 40
+        && data.packageLabel is string && data.packageLabel.size() >= 1 && data.packageLabel.size() <= 80
+        && data.coins is int && data.coins >= 100 && data.coins <= 50000
+        && data.amountTaka is number && data.amountTaka >= 10 && data.amountTaka <= 20000
+        && data.method is string && data.method in ['bkash', 'nagad']
+        && data.senderNumber is string && data.senderNumber.size() >= 6 && data.senderNumber.size() <= 24
+        && data.recipientNumber is string && data.recipientNumber.size() >= 6 && data.recipientNumber.size() <= 24
+        && data.trxId is string && data.trxId.size() >= 4 && data.trxId.size() <= 40 && data.trxId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.status is string && data.status in ['pending', 'approved', 'rejected']
+        && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 200))
+        && (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 140));
+    }
+
+    function isValidAppConfig(data) {
+      return data.keys().hasAll(['bkashNumber', 'nagadNumber', 'bkashType', 'nagadType', 'instructionsBn', 'updatedAt'])
+        && data.keys().hasOnly(['bkashNumber', 'nagadNumber', 'bkashType', 'nagadType', 'instructionsBn', 'updatedAt'])
+        && data.bkashNumber is string && data.bkashNumber.size() >= 6 && data.bkashNumber.size() <= 24
+        && data.nagadNumber is string && data.nagadNumber.size() >= 6 && data.nagadNumber.size() <= 24
+        && data.bkashType is string && data.bkashType.size() >= 1 && data.bkashType.size() <= 40
+        && data.nagadType is string && data.nagadType.size() >= 1 && data.nagadType.size() <= 40
+        && data.instructionsBn is string && data.instructionsBn.size() >= 1 && data.instructionsBn.size() <= 300;
+    }
+
+    function isValidAdminDoc(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'role', 'createdAt'])
+        && data.uid is string && isValidId(data.uid) && data.uid == uid
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 140
+        && data.role == 'admin';
+    }
+
+    // /admins/{uid}
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(uid)
+        && isValidAdminDoc(incoming(), uid)
+        && incoming().createdAt == request.time
+        && ((isOwner(uid) && (isAdminUid() || isVerifiedAdminEmail())) || isAdmin());
+      allow update, delete: if false;
+    }
+
+    // /users/{uid} — PII protected; owner manages profile/gameplay within guarded bounds; admin can credit approved coins
+    match /users/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(uid)
+        && isOwner(uid)
+        && isValidUserPayload(incoming(), uid)
+        && incoming().role == 'player'
+        && incoming().coins <= 500
+        && incoming().taka <= 2500
+        && incoming().diamonds == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn() && isValidId(uid)
+        && isValidUserPayload(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['coins', 'diamonds', 'taka', 'role', 'updatedAt']))
+          || (
+            isOwner(uid)
+            && incoming().role == existing().role
+            && incoming().coins <= existing().coins + 2500
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'email', 'photoURL', 'provider',
+              'phoneNumber', 'customShipName', 'companyName',
+              'level', 'xp', 'xpToNext', 'taka', 'coins', 'diamonds',
+              'shipScaleLevel', 'enginePowerLevel', 'charSpeedLevel',
+              'hullArmorLevel', 'fuelCapLevel', 'cargoBonusLevel',
+              'selectedShipId', 'unlockedShips', 'customShipColors',
+              'selectedCharId', 'unlockedChars', 'selectedMapIdx',
+              'lastDailyClaimMs', 'claimedAchievements', 'missions',
+              'stats', 'socialRewards', 'settings', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // /coinRequests/{requestId} — bKash / Nagad Coin Verification Requests
+    match /coinRequests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (existing().uid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() && isValidId(requestId)
+        && isValidCoinRequest(incoming(), requestId)
+        && incoming().uid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+
+      allow update: if isAdmin()
+        && isValidId(requestId)
+        && isValidCoinRequest(incoming(), requestId)
+        && existing().status == 'pending'
+        && incoming().status in ['approved', 'rejected']
+        && incoming().uid == existing().uid
+        && incoming().id == existing().id
+        && incoming().coins == existing().coins
+        && incoming().amountTaka == existing().amountTaka
+        && incoming().method == existing().method
+        && incoming().trxId == existing().trxId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'reviewedBy', 'updatedAt'])
+        && (
+          incoming().status == 'rejected'
+          || (
+            incoming().status == 'approved'
+            && getAfter(/databases/$(database)/documents/users/$(existing().uid)).data.coins
+               >= get(/databases/$(database)/documents/users/$(existing().uid)).data.coins + existing().coins
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // /appConfig/{configId} — bKash / Nagad merchant numbers
+    match /appConfig/{configId} {
+      allow get: if isSignedIn() && isValidId(configId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(configId) && isValidAppConfig(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(configId) && isValidAppConfig(incoming()) && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['bkashNumber', 'nagadNumber', 'bkashType', 'nagadType', 'instructionsBn', 'updatedAt']);
+      allow delete: if false;
+    }
+  }
+}

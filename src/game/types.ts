@@ -261,6 +261,7 @@ export interface GameHUDState {
   contextActionActive: boolean;
   canSprint: boolean;
   sprintActive: boolean;
+  vhfMessage?: string;
   portsInfo: PortDistanceInfo[];
   contextLost: boolean;
 }

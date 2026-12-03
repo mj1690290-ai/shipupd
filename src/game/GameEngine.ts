@@ -13,8 +13,11 @@ import {
   CHARACTER_CATALOG,
   LOBBY_MAPS,
   SHIP_CATALOG,
+  getCargoBonusMultForLevel,
   getCharSpeedMultForLevel,
   getEngineMultForLevel,
+  getFuelCapMultForLevel,
+  getHullArmorMultForLevel,
   getShipScaleForLevel,
   type ShipCustomColors,
 } from './progression';
@@ -106,6 +109,9 @@ export class RiverShipGameEngine {
   private shipScale = 1.0;
   private enginePowerMult = 1.0;
   private charSpeedMult = 1.0;
+  private hullArmorMult = 1.0;
+  private fuelCapMult = 1.0;
+  private cargoBonusMult = 1.0;
   private originPortId = 0;
   private routeConfirmed = false;
   private selectedMapIdx = 0;
@@ -150,6 +156,11 @@ export class RiverShipGameEngine {
   private pendingGearTimer = 0;
   private engOrderTimer = 0;
   private engOrderDir: 1 | -1 = 1;
+  private hornAnimTimer = 0;
+  private throttleAnimTimer = 0;
+  private vhfTimer = 0;
+  private vhfMessage = '';
+  private vhfMsgTimer = 0;
   private speedObj = { speed: 0 };
   private psi = 0;
   private yaw = 0;
@@ -720,10 +731,20 @@ export class RiverShipGameEngine {
     this.pushHudState();
   }
 
-  public applyUpgrades(shipScaleLevel: number, enginePowerLevel: number, charSpeedLevel: number): void {
+  public applyUpgrades(
+    shipScaleLevel: number,
+    enginePowerLevel: number,
+    charSpeedLevel: number,
+    hullArmorLevel = 1,
+    fuelCapLevel = 1,
+    cargoBonusLevel = 1
+  ): void {
     this.shipScale = getShipScaleForLevel(shipScaleLevel);
     this.enginePowerMult = getEngineMultForLevel(enginePowerLevel);
     this.charSpeedMult = getCharSpeedMultForLevel(charSpeedLevel);
+    this.hullArmorMult = getHullArmorMultForLevel(hullArmorLevel);
+    this.fuelCapMult = getFuelCapMultForLevel(fuelCapLevel);
+    this.cargoBonusMult = getCargoBonusMultForLevel(cargoBonusLevel);
     this.pShip.ship.scale.setScalar(this.shipScale);
     if (!this.onPort && this.camMode !== 2 && this.running) {
       this.camera.scale.setScalar(1 / this.shipScale);
@@ -1202,7 +1223,7 @@ export class RiverShipGameEngine {
             }
             st.tr.tg.position.set(s * 44, 3.82, st.z);
             this.craneJob.active = false;
-            const cargoSizeBonus = 1 + (this.shipScale - 1) * 0.85;
+            const cargoSizeBonus = (1 + (this.shipScale - 1) * 0.85) * this.cargoBonusMult;
             if (slot.originPortId !== pt.id) {
               this.deliveredCount++;
               this.onEarn?.({
@@ -1287,7 +1308,7 @@ export class RiverShipGameEngine {
             st.z = st.homeZ;
             st.tr.tg.position.set(s * 44, 3.82, st.z);
             this.craneJob.active = false;
-            const loadBonus = 1 + (this.shipScale - 1) * 0.85;
+            const loadBonus = (1 + (this.shipScale - 1) * 0.85) * this.cargoBonusMult;
             this.onEarn?.({
               type: 'load',
               taka: Math.round(350 * loadBonus),
@@ -1560,6 +1581,7 @@ export class RiverShipGameEngine {
     if (!this.engineOn && Math.abs(v) > 0.02) this.engineOn = true;
     this.autoDocking = null;
     this.apOn = false;
+    this.throttleAnimTimer = 0.55;
     this.thr = Math.max(-0.75, Math.min(1, v));
     this.pushHudState();
   }
@@ -1604,6 +1626,31 @@ export class RiverShipGameEngine {
 
   public triggerKey(code: string): void {
     this.once(code);
+    this.pushHudState();
+  }
+
+  public triggerVhfCall(): void {
+    this.vhfTimer = 1.65;
+    this.vhfMsgTimer = 5.0;
+    this.audio.playVhfRadioChime(this.muted);
+    const sx = this.pShip.ship.position.x;
+    const sz = this.pShip.ship.position.z;
+    let nearestDist = 99999;
+    let nearVesselIdx = -1;
+    for (let i = 0; i < this.fleet.length; i++) {
+      const d = Math.hypot(this.fleet[i].x - sx, this.fleet[i].z - sz);
+      if (d < nearestDist) {
+        nearestDist = d;
+        nearVesselIdx = i;
+      }
+    }
+    const targetPort = PORTS[this.targetPortId] || PORTS[0];
+    const msg =
+      nearVesselIdx >= 0 && nearestDist < 550
+        ? `📻 VHF Ch.16: নিকটবর্তী জাহাজ #${nearVesselIdx + 1} (${Math.round(nearestDist)}মি.) — নিরাপদ ক্রসিং ক্লিয়ার!`
+        : `📻 VHF Ch.16: ${targetPort.name} পোর্ট কন্ট্রোল — বার্থ ক্লিয়ারেন্স নিশ্চিত!`;
+    this.vhfMessage = msg;
+    this.say(msg);
     this.pushHudState();
   }
 
@@ -1696,6 +1743,7 @@ export class RiverShipGameEngine {
     if (k === 'KeyP') this.tele();
     if (k === 'KeyL') this.cycleDay();
     if (k === 'KeyM') this.toggleMute();
+    if (k === 'KeyT') this.triggerVhfCall();
     if (k === 'Space' && !this.helm && this.jmp.o < 0.02) {
       if (this.sitting) {
         this.sitting = false;
@@ -1724,15 +1772,19 @@ export class RiverShipGameEngine {
     else if (a === 'gearDown') this.shiftEngineGearDirect(-1);
     else if (a === 'telUp') this.orderTelegraphGear(1);
     else if (a === 'telDown') this.orderTelegraphGear(-1);
-    else if (a === 'stop') this.thr = 0;
-    else if (a === 'tu') this.setThrottle(Math.min(1, Math.round(this.thr * 5 + 1) / 5));
+    else if (a === 'stop') {
+      this.thr = 0;
+      this.throttleAnimTimer = 0.45;
+    } else if (a === 'tu') this.setThrottle(Math.min(1, Math.round(this.thr * 5 + 1) / 5));
     else if (a === 'td') this.setThrottle(Math.max(-0.4, Math.round(this.thr * 5 - 1) / 5));
     else if (a === 'horn') {
       this.keys.KeyH = true;
+      this.hornAnimTimer = 0.85;
       setTimeout(() => {
         if (!this.disposed) this.keys.KeyH = false;
       }, 800);
-    } else if (a === 'map') this.toggleMap();
+    } else if (a === 'vhf') this.triggerVhfCall();
+    else if (a === 'map') this.toggleMap();
     else if (a === 'dock') this.toggleAnchorOrDock();
     else if (a === 'gang') this.toggleGangway();
     else if (a === 'rl') this.tm.rud = Math.max(-1, this.tm.rud - 0.25);
@@ -1813,7 +1865,7 @@ export class RiverShipGameEngine {
       this.p.y > 6.6 && this.p.y < 10.6 && z >= 9.6 && z <= 27.2
         ? 7.22
         : this.p.y > 9.8 && z >= 11.0 && z <= 14.0
-        ? 7.38
+        ? 7.05
         : this.pShip.hw(z) - 0.75;
     if (Math.abs(x) > maxW || z > 34.2 || z < -49.5) return true;
 
@@ -2172,6 +2224,7 @@ export class RiverShipGameEngine {
       contextActionActive: !!ctx,
       canSprint: !this.helm,
       sprintActive: this.tm.sprintToggle || this.tm.autoSprint,
+      vhfMessage: this.vhfMsgTimer > 0 ? this.vhfMessage : '',
       portsInfo,
       contextLost: this.contextLost,
     });
@@ -2490,6 +2543,7 @@ export class RiverShipGameEngine {
           this.autoDocking = null;
           if (!this.engineOn) this.engineOn = true;
           this.thr = Math.min(1, this.thr + dt * 0.95);
+          this.throttleAnimTimer = Math.max(this.throttleAnimTimer, 0.25);
         }
       }
       if (this.keys.ArrowDown) {
@@ -2673,6 +2727,20 @@ export class RiverShipGameEngine {
       if (this.engOrderTimer > 0) {
         this.engOrderTimer = Math.max(0, this.engOrderTimer - dt);
       }
+      if (this.keys.KeyH) {
+        this.hornAnimTimer = Math.max(this.hornAnimTimer, 0.2);
+      } else if (this.hornAnimTimer > 0) {
+        this.hornAnimTimer = Math.max(0, this.hornAnimTimer - dt);
+      }
+      if (this.throttleAnimTimer > 0) {
+        this.throttleAnimTimer = Math.max(0, this.throttleAnimTimer - dt);
+      }
+      if (this.vhfTimer > 0) {
+        this.vhfTimer = Math.max(0, this.vhfTimer - dt);
+      }
+      if (this.vhfMsgTimer > 0) {
+        this.vhfMsgTimer = Math.max(0, this.vhfMsgTimer - dt);
+      }
 
       if (this.apOn && this.engineGear < 3) {
         this.engineGear = 3;
@@ -2761,15 +2829,16 @@ export class RiverShipGameEngine {
       const ptAt = activePortAt(wz);
       const minX = ptAt && ptAt.side < 0 ? -36.0 : westEdge(wz) + 1.4;
       const maxX = ptAt && ptAt.side > 0 ? 36.0 : eastEdge(wz) - 1.4;
+      const bankDamp = Math.min(0.65, 0.18 + (this.hullArmorMult - 1) * 0.45);
       if (wx < minX) {
         this.pShip.ship.position.x += minX - wx;
         if (!(ptAt && ptAt.side < 0)) {
-          this.speedObj.speed *= Math.pow(0.18, dt);
+          this.speedObj.speed *= Math.pow(bankDamp, dt);
         } else if (Math.abs(this.speedObj.speed) > 1.2) this.speedObj.speed *= Math.pow(0.45, dt);
       } else if (wx > maxX) {
         this.pShip.ship.position.x -= wx - maxX;
         if (!(ptAt && ptAt.side > 0)) {
-          this.speedObj.speed *= Math.pow(0.18, dt);
+          this.speedObj.speed *= Math.pow(bankDamp, dt);
         } else if (Math.abs(this.speedObj.speed) > 1.2) this.speedObj.speed *= Math.pow(0.45, dt);
       }
     }
@@ -2804,7 +2873,8 @@ export class RiverShipGameEngine {
         this.lastShipPos.set(this.pShip.ship.position.x, this.pShip.ship.position.z);
         if (this.sailedDistAccum >= 500) {
           this.sailedDistAccum -= 500;
-          this.onEarn?.({ type: 'distance', taka: 220, coins: 0, diamonds: 0, xp: 12, distanceMeters: 500 });
+          const distTaka = Math.round(220 * (0.85 + 0.15 * this.fuelCapMult));
+          this.onEarn?.({ type: 'distance', taka: distTaka, coins: 0, diamonds: 0, xp: 12, distanceMeters: 500 });
         }
       }
       if (
@@ -2974,7 +3044,10 @@ export class RiverShipGameEngine {
       this.pShip.ship.rotation.x,
       this.pShip.ship.rotation.z,
       this.engOrderTimer,
-      this.engOrderDir
+      this.engOrderDir,
+      this.hornAnimTimer,
+      this.throttleAnimTimer,
+      this.vhfTimer
     );
 
     const spdAbs = Math.abs(this.speedObj.speed);

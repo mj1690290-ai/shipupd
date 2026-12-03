@@ -104,6 +104,9 @@ export interface PlayerProfile {
   shipScaleLevel: number;
   enginePowerLevel: number;
   charSpeedLevel: number;
+  hullArmorLevel: number;
+  fuelCapLevel: number;
+  cargoBonusLevel: number;
   selectedShipId: string;
   unlockedShips: string[];
   customShipColors: Record<string, ShipCustomColors>;
@@ -580,9 +583,29 @@ export const MISSIONS: MissionDef[] = [
   },
 ];
 
+export interface CoinPackageDef {
+  id: string;
+  labelBn: string;
+  coins: number;
+  bonusCoins: number;
+  priceTaka: number;
+  tagBn?: string;
+}
+
+export const COIN_PACKAGES: CoinPackageDef[] = [
+  { id: 'pack_500', labelBn: 'স্টার্টার প্যাক', coins: 500, bonusCoins: 0, priceTaka: 50 },
+  { id: 'pack_1100', labelBn: 'সিলভার ক্যাপ্টেন প্যাক', coins: 1100, bonusCoins: 100, priceTaka: 100, tagBn: '+১০০ বোনাস' },
+  { id: 'pack_3000', labelBn: 'গোল্ডেন নেভিগেটর প্যাক', coins: 3000, bonusCoins: 500, priceTaka: 250, tagBn: 'জনপ্রিয়' },
+  { id: 'pack_6500', labelBn: 'অ্যাডমিরাল ফ্লিট প্যাক', coins: 6500, bonusCoins: 1500, priceTaka: 500, tagBn: 'সেরা ভ্যালু' },
+  { id: 'pack_14000', labelBn: 'মেগা সম্রাট প্যাক', coins: 14000, bonusCoins: 4000, priceTaka: 1000, tagBn: 'VIP বোনাস' },
+];
+
 export const SHIP_SIZE_UPGRADE_COSTS = [400, 750, 1200, 1800];
 export const ENGINE_UPGRADE_COSTS = [350, 650, 1050, 1600];
 export const CHAR_SPEED_UPGRADE_COSTS = [300, 550, 900, 1400];
+export const HULL_ARMOR_UPGRADE_COSTS = [380, 700, 1150, 1750];
+export const FUEL_CAP_UPGRADE_COSTS = [320, 600, 980, 1500];
+export const CARGO_BONUS_UPGRADE_COSTS = [450, 850, 1350, 2100];
 
 export function getShipScaleForLevel(lv: number): number {
   return [1.0, 1.05, 1.1, 1.14, 1.18][Math.max(0, Math.min(4, (lv || 1) - 1))];
@@ -594,6 +617,18 @@ export function getEngineMultForLevel(lv: number): number {
 
 export function getCharSpeedMultForLevel(lv: number): number {
   return [1.0, 1.12, 1.25, 1.38, 1.55][Math.max(0, Math.min(4, (lv || 1) - 1))];
+}
+
+export function getHullArmorMultForLevel(lv: number): number {
+  return [1.0, 1.1, 1.22, 1.35, 1.5][Math.max(0, Math.min(4, (lv || 1) - 1))];
+}
+
+export function getFuelCapMultForLevel(lv: number): number {
+  return [1.0, 1.15, 1.3, 1.5, 1.75][Math.max(0, Math.min(4, (lv || 1) - 1))];
+}
+
+export function getCargoBonusMultForLevel(lv: number): number {
+  return [1.0, 1.1, 1.22, 1.36, 1.55][Math.max(0, Math.min(4, (lv || 1) - 1))];
 }
 
 export function getMissionMetricValue(metric: MissionMetric, profile: PlayerProfile): number {
@@ -676,6 +711,9 @@ export function getDefaultProfile(): PlayerProfile {
     shipScaleLevel: 1,
     enginePowerLevel: 1,
     charSpeedLevel: 1,
+    hullArmorLevel: 1,
+    fuelCapLevel: 1,
+    cargoBonusLevel: 1,
     selectedShipId: 'bd_1',
     unlockedShips: ['bd_1', 'tamim_live'],
     customShipColors: {},
@@ -778,6 +816,9 @@ export function loadPlayerProfile(): PlayerProfile {
       shipScaleLevel: Math.max(1, Math.min(5, Math.floor(fin(parsed.shipScaleLevel, 1, 1)))),
       enginePowerLevel: Math.max(1, Math.min(5, Math.floor(fin(parsed.enginePowerLevel, 1, 1)))),
       charSpeedLevel: Math.max(1, Math.min(5, Math.floor(fin(parsed.charSpeedLevel, 1, 1)))),
+      hullArmorLevel: Math.max(1, Math.min(5, Math.floor(fin(parsed.hullArmorLevel, 1, 1)))),
+      fuelCapLevel: Math.max(1, Math.min(5, Math.floor(fin(parsed.fuelCapLevel, 1, 1)))),
+      cargoBonusLevel: Math.max(1, Math.min(5, Math.floor(fin(parsed.cargoBonusLevel, 1, 1)))),
       missions: {
         ...def.missions,
         ...rawMissions,

@@ -70,18 +70,36 @@ jobs:
             convert -size "${fgsz}x${fgsz}" xc:"#002359" \( "$SRC_ICON" -resize "${fgInner}x${fgInner}" \) -gravity center -composite "$dir/ic_launcher_foreground.png"
           }
 
+          rm -f "$RES_DIR"/drawable*/ic_launcher_foreground* "$RES_DIR"/drawable*/ic_launcher_background*
+
           make_icons mdpi 48 108
           make_icons hdpi 72 162
           make_icons xhdpi 96 216
           make_icons xxhdpi 144 324
           make_icons xxxhdpi 192 432
 
-          mkdir -p "$RES_DIR/values"
+          mkdir -p "$RES_DIR/values" "$RES_DIR/mipmap-anydpi-v26"
           cat << 'XML' > "$RES_DIR/values/ic_launcher_background.xml"
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
               <color name="ic_launcher_background">#002359</color>
           </resources>
+          XML
+
+          cat << 'XML' > "$RES_DIR/mipmap-anydpi-v26/ic_launcher.xml"
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_launcher_background"/>
+              <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
+          </adaptive-icon>
+          XML
+
+          cat << 'XML' > "$RES_DIR/mipmap-anydpi-v26/ic_launcher_round.xml"
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_launcher_background"/>
+              <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
+          </adaptive-icon>
           XML
 
       - name: Configure fullscreen landscape and hardware acceleration

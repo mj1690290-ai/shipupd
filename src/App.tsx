@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   Anchor,
   Camera,
@@ -15,6 +16,7 @@ import {
   Moon,
   Navigation,
   Power,
+  Radio,
   RotateCcw,
   Ship,
   Square,
@@ -28,8 +30,23 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { RiverShipGameEngine } from './game/GameEngine';
-import { LobbyOverlay } from './components/LobbyOverlay';
+import { LobbyOverlay, type EconomyChangePayload } from './components/LobbyOverlay';
 import { SplashLoader } from './components/SplashLoader';
+import { PUBGLoginScreen } from './components/PUBGLoginScreen';
+import { PaymentModal } from './components/PaymentModal';
+import { AdminPanelModal } from './components/AdminPanelModal';
+import {
+  ADMIN_EMAIL,
+  applyProfileEconomyTransaction,
+  auth,
+  ensureAdminRegistry,
+  ensureUserDocument,
+  isVerifiedAdminUser,
+  logoutUser,
+  mapFirestoreDocToProfile,
+  subscribeUserProfile,
+  syncNonCurrencyProfileFields,
+} from './firebase';
 import {
   applyXpAndRewards,
   claimActiveMission,
@@ -141,6 +158,12 @@ export default function App() {
   const [profile, setProfile] = useState<PlayerProfile>(() => loadPlayerProfile());
   const [engineReady, setEngineReady] = useState(false);
   const [splashDone, setSplashDone] = useState(false);
+  const [authReady, setAuthReady] = useState(false);
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [paymentOpen, setPaymentOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
+  const [appToast, setAppToast] = useState('');
   const [isCoarse, setIsCoarse] = useState(false);
   const [portraitDismissed, setPortraitDismissed] = useState(false);
   const [previewShipId, setPreviewShipId] = useState<string | null>(null);
@@ -150,6 +173,67 @@ export default function App() {
   const throttlePointerId = useRef<number | null>(null);
   const wheelDragPrevAngle = useRef<number | null>(null);
   const wheelPointerId = useRef<number | null>(null);
+  const authUserRef = useRef<User | null>(null);
+  const remoteLoadedRef = useRef(false);
+  const skipNextSyncRef = useRef(false);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showAppToast = useCallback((msg: string) => {
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    setAppToast(msg);
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
+      setAppToast('');
+    }, 3200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (user) => {
+      authUserRef.current = user;
+      if (!user) {
+        remoteLoadedRef.current = false;
+        setAuthUser(null);
+        setIsAdmin(false);
+        setPaymentOpen(false);
+        setAdminOpen(false);
+        setAuthReady(true);
+        return;
+      }
+      setAuthUser(user);
+      setAuthReady(true);
+      try {
+        await ensureUserDocument(user);
+        const adm = await ensureAdminRegistry(user);
+        setIsAdmin(adm);
+      } catch {
+        setIsAdmin(isVerifiedAdminUser(user));
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    if (!authUser) return;
+    const unsub = subscribeUserProfile(authUser.uid, (data) => {
+      if (!data) return;
+      setProfile((prev) => {
+        const { profile: merged, role } = mapFirestoreDocToProfile(data, prev);
+        if (role === 'admin' || isVerifiedAdminUser(authUser)) {
+          setIsAdmin(true);
+        }
+        skipNextSyncRef.current = true;
+        remoteLoadedRef.current = true;
+        return merged;
+      });
+    });
+    return () => unsub();
+  }, [authUser]);
 
   useEffect(() => {
     const mq = window.matchMedia('(pointer: coarse)');
@@ -174,20 +258,38 @@ export default function App() {
               ev.portId !== undefined && !prev.stats.portsVisited.includes(ev.portId)
                 ? [...prev.stats.portsVisited, ev.portId]
                 : prev.stats.portsVisited;
+            const nextMissions = {
+              ...prev.missions,
+              berthsCount: prev.missions.berthsCount + (ev.type === 'berth' ? 1 : 0),
+              nightDeliveries:
+                prev.missions.nightDeliveries + (ev.type === 'delivery' && ev.isNight ? 1 : 0),
+            };
+            const nextStats = {
+              deliveries: prev.stats.deliveries + (ev.type === 'delivery' ? 1 : 0),
+              loads: prev.stats.loads + (ev.type === 'load' ? 1 : 0),
+              distanceMeters: prev.stats.distanceMeters + (ev.distanceMeters || 0),
+              portsVisited,
+            };
+            const uid = authUserRef.current?.uid;
+            if (uid) {
+              skipNextSyncRef.current = true;
+              void applyProfileEconomyTransaction(uid, {
+                takaDelta: ev.taka,
+                coinsDelta: ev.coins,
+                diamondsDelta: ev.diamonds,
+                nextLevel: rewarded.level,
+                nextXp: rewarded.xp,
+                nextXpToNext: rewarded.xpToNext,
+                extraFields: {
+                  missions: nextMissions,
+                  stats: nextStats,
+                },
+              }).catch(() => {});
+            }
             return {
               ...rewarded,
-              missions: {
-                ...prev.missions,
-                berthsCount: prev.missions.berthsCount + (ev.type === 'berth' ? 1 : 0),
-                nightDeliveries:
-                  prev.missions.nightDeliveries + (ev.type === 'delivery' && ev.isNight ? 1 : 0),
-              },
-              stats: {
-                deliveries: prev.stats.deliveries + (ev.type === 'delivery' ? 1 : 0),
-                loads: prev.stats.loads + (ev.type === 'load' ? 1 : 0),
-                distanceMeters: prev.stats.distanceMeters + (ev.distanceMeters || 0),
-                portsVisited,
-              },
+              missions: nextMissions,
+              stats: nextStats,
             };
           });
         }
@@ -207,7 +309,53 @@ export default function App() {
 
   useEffect(() => {
     savePlayerProfile(profile);
-  }, [profile]);
+    if (!authUser || !remoteLoadedRef.current) return;
+    if (skipNextSyncRef.current) {
+      skipNextSyncRef.current = false;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void syncNonCurrencyProfileFields(authUser.uid, profile).catch(() => {});
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [profile, authUser]);
+
+  const handleLobbyEconomyUpdate = useCallback(
+    (next: PlayerProfile, delta: EconomyChangePayload) => {
+      skipNextSyncRef.current = true;
+      setProfile(next);
+      const uid = authUserRef.current?.uid;
+      if (uid) {
+        void applyProfileEconomyTransaction(uid, {
+          takaDelta: delta.takaDelta,
+          coinsDelta: delta.coinsDelta,
+          diamondsDelta: delta.diamondsDelta,
+          nextLevel: delta.nextLevel,
+          nextXp: delta.nextXp,
+          nextXpToNext: delta.nextXpToNext,
+          extraFields: {
+            shipScaleLevel: next.shipScaleLevel,
+            enginePowerLevel: next.enginePowerLevel,
+            charSpeedLevel: next.charSpeedLevel,
+            hullArmorLevel: next.hullArmorLevel,
+            fuelCapLevel: next.fuelCapLevel,
+            cargoBonusLevel: next.cargoBonusLevel,
+            selectedShipId: next.selectedShipId,
+            unlockedShips: next.unlockedShips,
+            selectedCharId: next.selectedCharId,
+            unlockedChars: next.unlockedChars,
+            lastDailyClaimMs: next.lastDailyClaimMs,
+            claimedAchievements: next.claimedAchievements,
+            missions: next.missions,
+            stats: next.stats,
+            socialRewards: next.socialRewards,
+            settings: next.settings,
+          },
+        }).catch(() => {});
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     const activeShipId = !hud.running && previewShipId ? previewShipId : profile.selectedShipId;
@@ -234,9 +382,19 @@ export default function App() {
     engineRef.current?.applyUpgrades(
       profile.shipScaleLevel,
       profile.enginePowerLevel,
-      profile.charSpeedLevel
+      profile.charSpeedLevel,
+      profile.hullArmorLevel,
+      profile.fuelCapLevel,
+      profile.cargoBonusLevel
     );
-  }, [profile.shipScaleLevel, profile.enginePowerLevel, profile.charSpeedLevel]);
+  }, [
+    profile.shipScaleLevel,
+    profile.enginePowerLevel,
+    profile.charSpeedLevel,
+    profile.hullArmorLevel,
+    profile.fuelCapLevel,
+    profile.cargoBonusLevel,
+  ]);
 
   useEffect(() => {
     engineRef.current?.applySettings(
@@ -424,7 +582,16 @@ export default function App() {
               onClick={() => {
                 if (!missionReady) return;
                 const res = claimActiveMission(profile);
-                if (res) setProfile(res.next);
+                if (res) {
+                  handleLobbyEconomyUpdate(res.next, {
+                    takaDelta: res.mission.rewardTaka,
+                    coinsDelta: res.mission.rewardCoins,
+                    diamondsDelta: res.mission.rewardDiamonds,
+                    nextLevel: res.next.level,
+                    nextXp: res.next.xp,
+                    nextXpToNext: res.next.xpToNext,
+                  });
+                }
               }}
               className={`mt-1 w-full flex items-center justify-between gap-1 rounded px-1.5 py-0.5 text-[9.5px] font-bold transition ${
                 missionReady
@@ -514,7 +681,21 @@ export default function App() {
                 <Moon className="w-3.5 h-3.5" />
               )}
             </button>
+            <button
+              type="button"
+              onClick={() => engineRef.current?.triggerVhfCall()}
+              className={`tb-btn-sm ${hud.vhfMessage ? 'gold' : ''}`}
+              title="VHF রেডিও কল (T)"
+            >
+              <Radio className="w-3.5 h-3.5" />
+            </button>
           </div>
+
+          {hud.vhfMessage && (
+            <div className="max-w-[240px] rounded-xl border border-amber-400/60 bg-slate-950/90 px-2.5 py-1.5 text-[10.5px] font-bold text-amber-200 shadow-lg pointer-events-none">
+              {hud.vhfMessage}
+            </div>
+          )}
         </div>
       )}
 
@@ -1051,11 +1232,33 @@ export default function App() {
         </div>
       )}
 
-      {/* First-Screen Interactive Maritime Lobby (Revealed smoothly after Intro Loading Screen) */}
-      {!hud.running && splashDone && (
+      {/* PUBG-Style Persistent Login Gate (Shown over live 3D Harbor when signed out) */}
+      {splashDone && authReady && !authUser && (
+        <PUBGLoginScreen
+          onSuccess={() => {
+            showAppToast('স্বাগতম ক্যাপ্টেন! আপনার ক্লাউড অ্যাকাউন্ট লোড হচ্ছে...');
+          }}
+        />
+      )}
+
+      {/* First-Screen Interactive Maritime Lobby (Revealed smoothly after Intro Loading Screen & Auth) */}
+      {!hud.running && splashDone && authReady && authUser && (
         <LobbyOverlay
           profile={profile}
+          userEmail={authUser.email || ''}
+          authProviderLabel={
+            authUser.providerData?.some((p) => p.providerId === 'google.com') ? 'Google' : 'Email'
+          }
+          isAdmin={isAdmin}
           onUpdateProfile={setProfile}
+          onEconomyUpdate={handleLobbyEconomyUpdate}
+          onOpenPayment={() => setPaymentOpen(true)}
+          onOpenAdmin={() => setAdminOpen(true)}
+          onLogout={() => {
+            void logoutUser().then(() => {
+              showAppToast('সফলভাবে লগআউট সম্পন্ন হয়েছে।');
+            });
+          }}
           onSelectCameraView={(view) => engineRef.current?.setLobbyCameraPreset(view)}
           onPreviewShip={(shipId) => setPreviewShipId(shipId)}
           onStartGame={() => {
@@ -1064,6 +1267,33 @@ export default function App() {
             engineRef.current?.startGame();
           }}
         />
+      )}
+
+      {/* bKash & Nagad Coin Purchase Store Overlay */}
+      {paymentOpen && authUser && (
+        <PaymentModal
+          user={authUser}
+          playerName={profile.playerName}
+          currentCoins={profile.coins}
+          onClose={() => setPaymentOpen(false)}
+          onToast={showAppToast}
+        />
+      )}
+
+      {/* Exclusive Admin Panel Overlay */}
+      {adminOpen && authUser && isAdmin && (
+        <AdminPanelModal
+          adminEmail={authUser.email || ADMIN_EMAIL}
+          onClose={() => setAdminOpen(false)}
+          onToast={showAppToast}
+        />
+      )}
+
+      {/* Global Toast Banner */}
+      {appToast && (
+        <div className="fixed top-14 left-1/2 -translate-x-1/2 z-[75] px-4 py-2 rounded-full bg-emerald-400 text-slate-950 text-xs font-black shadow-2xl border border-emerald-200 pointer-events-none whitespace-nowrap max-w-[92vw] truncate">
+          {appToast}
+        </div>
       )}
 
       {/* Animated Intro & Loading Screen on App Launch */}

@@ -934,6 +934,19 @@ export function buildPlayerShip(
     bx(0.28, 2.5, 13.8, s * XW, 13.25, 20.1, bridgeGlass);
     bx(0.32, 3.5, 0.4, s * XW, 12.75, 11.2, cabinMat);
     bx(0.32, 1.1, 1.8, s * XW, 13.95, 12.3, cabinMat);
+    // Framed open sliding glass 3F Bridge Wing Door (Port & Starboard at z = 11.4..13.2)
+    bx(0.36, 0.05, 1.8, s * XW, 11.01, 12.3, steel, false);
+    bx(0.34, 2.4, 0.08, s * XW, 12.2, 11.42, steel, false);
+    bx(0.34, 2.4, 0.08, s * XW, 12.2, 13.18, steel, false);
+    bx(0.34, 0.08, 1.8, s * XW, 13.36, 12.3, steel, false);
+    // Open sliding glass leaf tucked flush aft with stainless grab bar
+    const doorX = s * (XW - 0.19);
+    bx(0.06, 2.28, 1.45, doorX, 12.18, 13.9, bridgeGlass, false);
+    bx(0.08, 2.3, 0.07, doorX, 12.18, 13.2, steel, false);
+    bx(0.08, 2.3, 0.07, doorX, 12.18, 14.6, steel, false);
+    bx(0.08, 0.07, 1.45, doorX, 13.3, 13.9, steel, false);
+    bx(0.08, 0.07, 1.45, doorX, 11.06, 13.9, steel, false);
+    cy(0.022, 0.55, s * (XW - 0.25), 12.12, 13.34, steel, 'y');
   }
   bx(10.8, 3.5, 0.32, 0, 12.75, 27, cabinMat);
   for (const x of [-4.2, -2.1, 2.1, 4.2]) bx(0.14, 2.65, 0.26, x, 13.18, 11, cabinMat, false);
@@ -989,6 +1002,7 @@ export function buildPlayerShip(
   bx(2.4, 0.42, 0.8, 2.8, 15.01, 12.5, mahogany);
   cy(0.08, 1.1, 0, 15.35, 11.2, steel);
   bx(0.38, 0.16, 0.24, 0, 15.95, 11.1, dark, false);
+
   // Sculpted Funnel Casing with Gold Emblem Band & Twin Exhaust Stacks
   const funnelMat = M(0xd42b24, { roughness: 0.42 });
   cy(1.72, 4.2, 0, 16.9, 23, funnelMat);
@@ -997,19 +1011,49 @@ export function buildPlayerShip(
   cy(0.34, 1.2, -0.55, 20.0, 23.0, steel);
   cy(0.34, 1.2, 0.55, 20.0, 23.0, steel);
   COL.push([-1.8, 1.8, 21.2, 24.8, 14.8, 19.5]);
-  cy(0.12, 6.5, 0, 18.0, 14.0, steel);
-  bx(2.6, 0.08, 0.08, 0, 19.8, 14.0, steel, false);
-  bx(1.6, 0.06, 0.06, 0, 18.7, 14.0, steel, false);
+
+  // Heavy Marine Tubular Steel Flybridge Roof Equipment Gantry / Stand
+  for (const gx of [-2.4, 2.4]) {
+    cy(0.11, 2.9, gx, 16.25, 14.0, steel);
+    cy(0.08, 3.1, gx, 16.25, 14.45, steel).rotation.x = 0.22;
+    bx(0.45, 0.12, 0.65, gx, 14.86, 14.1, dark, false);
+    COL.push([gx - 0.35, gx + 0.35, 13.6, 14.7, 14.8, 17.8]);
+  }
+  // Upper equipment crossbar + central radar & nav-light truss
+  bx(5.3, 0.16, 0.46, 0, 17.7, 14.0, steel, false);
+  bx(2.6, 0.14, 0.9, 0, 18.7, 14.0, steel, false);
+  cy(0.13, 6.5, 0, 18.0, 14.0, steel);
+  bx(2.8, 0.08, 0.08, 0, 19.8, 14.0, steel, false);
+  bx(1.8, 0.06, 0.06, 0, 18.7, 14.0, steel, false);
+  // Twin Brass/Chrome Air Horns on Gantry Stand
+  for (const hx of [-1.45, 1.45]) {
+    cy(0.09, 0.72, hx, 17.95, 13.75, goldM, 'z');
+    mk(new THREE.ConeGeometry(0.19, 0.44, 12, 1, true), goldM, hx, 17.95, 13.32).rotation.x = Math.PI / 2;
+  }
+  // Twin Roof Searchlight Pods on Outer Gantry Wings
+  for (const sx of [-2.35, 2.35]) {
+    bx(0.28, 0.28, 0.36, sx, 17.98, 13.7, dark, false);
+    mk(new THREE.CylinderGeometry(0.15, 0.15, 0.06, 12), new THREE.MeshBasicMaterial({ color: 0xfff8d6 }), sx, 17.98, 13.5).rotation.x = Math.PI / 2;
+  }
+  // Twin VHF / AIS Whip Antennas + GPS Dome + Top Masthead White Nav Light
+  for (const ax of [-2.6, 2.6]) {
+    cy(0.025, 3.2, ax, 19.35, 14.0, white);
+    mk(new THREE.SphereGeometry(0.06, 8, 8), new THREE.MeshBasicMaterial({ color: 0x5ce1ff }), ax, 20.98, 14.0);
+  }
+  cy(0.12, 0.25, -0.95, 18.9, 14.0, steel);
+  mk(new THREE.SphereGeometry(0.24, 12, 10), white, -0.95, 19.1, 14.0).scale.set(1, 0.55, 1);
+  mk(new THREE.SphereGeometry(0.14, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }), 0, 21.65, 14.0);
+
   const radarG = new THREE.Group();
   radarG.position.set(0, 21.3, 14.0);
   ship.add(radarG);
   bx(2.8, 0.16, 0.32, 0, 0, 0, white, false, radarG);
   bx(0.6, 0.3, 0.5, 0, -0.15, 0, dark, false, radarG);
 
-  // Twin White Radar Domes on Roof (exact match to Screenshot 1!)
+  // Twin White Radar Domes on Roof (clear of gantry stand)
   for (const [dx, dz, rad] of [
-    [-3.4, 14.0, 0.88],
-    [3.4, 13.0, 0.78],
+    [-3.85, 14.0, 0.84],
+    [3.85, 13.2, 0.76],
   ]) {
     cy(rad * 0.7, 0.35, dx, 14.85, dz, white);
     const domeSphere = mk(new THREE.SphereGeometry(rad, 16, 12), white, dx, 15.65, dz);
@@ -1032,11 +1076,13 @@ export function buildPlayerShip(
     const t = mk(new THREE.TorusGeometry(0.45, 0.12, 10, 18), orange, s * (XW + 0.2), 6.3, 15);
     t.rotation.y = Math.PI / 2;
     bx(0.12, 0.95, 47, s * 7.9, 4.48, 11.5, white, false);
-    for (const z of [14, 22]) {
-      const b = mk(new THREE.SphereGeometry(1.1, 16, 10), orange, s * 6.4, 11.7, z);
-      b.scale.set(0.95, 0.62, 3.2);
-      bx(0.14, 1.3, 0.14, s * 6.4, 10.7, z - 1.4, steel, false);
-      bx(0.14, 1.3, 0.14, s * 6.4, 10.7, z + 1.4, steel, false);
+    for (const z of [19.2, 24.4]) {
+      const b = mk(new THREE.SphereGeometry(1.02, 16, 10), orange, s * 6.45, 11.6, z);
+      b.scale.set(0.86, 0.58, 2.15);
+      bx(0.14, 1.3, 0.14, s * 6.45, 10.7, z - 1.15, steel, false);
+      bx(0.14, 1.3, 0.14, s * 6.45, 10.7, z + 1.15, steel, false);
+      bx(1.05, 0.14, 0.14, s * 5.95, 11.2, z - 1.15, steel, false);
+      bx(1.05, 0.14, 0.14, s * 5.95, 11.2, z + 1.15, steel, false);
     }
   }
 
@@ -1202,6 +1248,7 @@ export function buildPlayerShip(
       ['THR -', -2.85, 0x2e7df6, 'td'],
       ['HORN', -2.25, 0xf2b724, 'horn'],
       ['MAP', -1.65, 0x00c2ff, 'map'],
+      ['VHF', -1.15, 0x06b6d4, 'vhf'],
       ['GANGWAY', -0.65, 0xff9f1c, 'gang'],
       ['ANCHOR', 0.35, 0x52f79c, 'dock'],
       ['RUD <', 1.15, 0xa8b5bf, 'rl'],
@@ -1626,7 +1673,7 @@ export function buildPlayerShip(
     baseRotY: 0,
     castShadow: !isSoftwareGl,
   });
-  helmOfficer.root.position.set(0, 11.0, 14.08);
+  helmOfficer.root.position.set(0, 11.0, 13.94);
   ship.add(helmOfficer.root);
   playerCrew.push(helmOfficer);
 
@@ -2553,6 +2600,16 @@ function buildCrewActor(opts: BuildCrewOpts): CrewActor {
     pen.rotation.x = Math.PI / 2;
     pen.position.set(-0.01, -0.24, -0.05);
     rightArm.forearm.add(pen);
+  } else if (task === 'steer') {
+    const radioBody = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.13, 0.036), dark);
+    radioBody.position.set(0.02, -0.25, -0.025);
+    rightArm.forearm.add(radioBody);
+    const radioAnt = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.008, 0.12, 6), dark);
+    radioAnt.position.set(0.038, -0.14, -0.025);
+    rightArm.forearm.add(radioAnt);
+    const radioLed = new THREE.Mesh(new THREE.SphereGeometry(0.008, 6, 6), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+    radioLed.position.set(0.02, -0.20, -0.044);
+    rightArm.forearm.add(radioLed);
   }
 
   if (waypoints && waypoints.length > 0) {
@@ -2588,7 +2645,10 @@ export function animateCrewActors(
   shipPitch = 0,
   shipRoll = 0,
   engOrderTimer = 0,
-  engOrderDir: 1 | -1 = 1
+  engOrderDir: 1 | -1 = 1,
+  hornTimer = 0,
+  throttleTimer = 0,
+  vhfTimer = 0
 ): void {
   const safeDt = Math.min(0.05, Math.max(0.001, dt));
   const lerpK = Math.min(1, safeDt * 10);
@@ -2757,14 +2817,45 @@ export function animateCrewActors(
     let tHeadX = 0;
     let tHeadY = 0;
 
+    let tArmLZ = 0;
+    let tArmRZ = 0;
+
     if (act.task === 'steer') {
-      tArmL = 0.94;
-      tArmR = 0.94;
-      tForeL = 0.38 - Math.sin(helmYaw) * 0.1;
-      tForeR = 0.38 + Math.sin(helmYaw) * 0.1;
-      tTorsoX = -0.04;
+      const gripAng = Math.sin(helmYaw) * 0.72;
+      tArmL = 1.04 - gripAng * 0.34;
+      tArmR = 1.04 + gripAng * 0.34;
+      tArmLY = -0.12 + Math.cos(helmYaw) * 0.08;
+      tArmRY = 0.12 - Math.cos(helmYaw) * 0.08;
+      tArmLZ = -gripAng * 0.26;
+      tArmRZ = -gripAng * 0.26;
+      tForeL = 0.36 - gripAng * 0.24;
+      tForeR = 0.36 + gripAng * 0.24;
+      tTorsoX = -0.05;
       tTorsoZ = Math.sin(t * 1.1) * 0.02;
-      tHeadY = Math.sin(t * 0.65) * 0.25;
+      tHeadY = Math.sin(t * 0.65) * 0.24;
+
+      if (vhfTimer > 0) {
+        tArmR = 1.64;
+        tArmRY = -0.42;
+        tArmRZ = 0.18;
+        tForeR = 1.18;
+        tHeadY = 0.22;
+      } else if (hornTimer > 0) {
+        tArmL = 1.34;
+        tArmLY = -0.26;
+        tForeL = 0.18;
+        tTorsoX = -0.10;
+      } else if (throttleTimer > 0) {
+        tArmL = 1.24;
+        tArmLY = -0.34;
+        tForeL = 0.24;
+        tTorsoX = -0.09;
+      } else if (engOrderTimer > 0) {
+        tArmR = 1.18;
+        tArmRY = 0.36;
+        tForeR = 0.22;
+        tTorsoY = -0.18;
+      }
     } else if (act.task === 'mop') {
       const sweepBoost = scrubbingSpot ? 1.35 : 1.0;
       const sweep = Math.sin(time * (scrubbingSpot ? 4.8 : 3.6) + act.phase) * sweepBoost;
@@ -2891,6 +2982,8 @@ export function animateCrewActors(
     act.armR.rotation.x += (tArmR - act.armR.rotation.x) * lerpK;
     act.armL.rotation.y += (tArmLY - act.armL.rotation.y) * lerpK;
     act.armR.rotation.y += (tArmRY - act.armR.rotation.y) * lerpK;
+    act.armL.rotation.z += (tArmLZ - act.armL.rotation.z) * lerpK;
+    act.armR.rotation.z += (tArmRZ - act.armR.rotation.z) * lerpK;
     act.forearmL.rotation.x += (tForeL - act.forearmL.rotation.x) * lerpK;
     act.forearmR.rotation.x += (tForeR - act.forearmR.rotation.x) * lerpK;
     act.torso.rotation.x += (tTorsoX - act.torso.rotation.x) * lerpK;
@@ -3151,8 +3244,8 @@ export function createDetailedAIVessel(
   const topFloorY = deckY + tierH * topT;
   const topW = brW * (1 - topT * 0.06);
   const topD = brD * (1 - topT * 0.05);
-  // Generous 3.65m bridge height -> ~2.68m clear headroom so captains (~1.92m) NEVER clip ceiling
-  const bridgeH = 3.65;
+  // Generous 4.05m bridge height -> ~3.08m clear headroom so captains NEVER clip ceiling
+  const bridgeH = 4.05;
   const roofY = topFloorY + bridgeH;
   const bridgeFloorY = topFloorY + 0.66;
 
@@ -3247,8 +3340,8 @@ export function createDetailedAIVessel(
     if (sx > 0) {
       bx(0.05, glassH, topD - 0.5, sx * topW * 0.48, glassY, brZ, glassM);
     } else {
-      // Leave clean open side doorway at stairTopZ so AI Captain never clips glass wall when using exterior stair!
-      const doorHalfW = 0.72;
+      // Leave wide open side doorway at stairTopZ so AI Captain never clips glass wall when using exterior stair!
+      const doorHalfW = 0.86;
       const rearSpan = Math.max(0.4, (brZ + topD * 0.46) - (stairTopZ + doorHalfW));
       const rearCenterZ = brZ + topD * 0.46 - rearSpan * 0.5;
       const foreSpan = Math.max(0.4, (stairTopZ - doorHalfW) - (brZ - topD * 0.46));
@@ -3361,10 +3454,18 @@ export function createDetailedAIVessel(
   g.add(aiMopper.root);
   crewActors.push(aiMopper);
 
-  // Bridge Wings + Port/Starboard Nav Lights
-  bx(wid * 0.98, 0.54, 2.5, 0, roofY - 1.48, brZ - brD * 0.28, white);
-  add(new THREE.Mesh(new THREE.SphereGeometry(0.24), new THREE.MeshBasicMaterial({ color: 0xff2828 })), -wid * 0.49, roofY - 0.88, brZ - brD * 0.28);
-  add(new THREE.Mesh(new THREE.SphereGeometry(0.24), new THREE.MeshBasicMaterial({ color: 0x30ff70 })), wid * 0.49, roofY - 0.88, brZ - brD * 0.28);
+  // External Bridge Wing Balconies outside wheelhouse walls (zero interior clipping) + Port/Starboard Nav Lights
+  const aiWingExt = Math.max(0.9, (wid * 0.98 - topW) * 0.5);
+  const aiWingZ = brZ - brD * 0.28;
+  for (const sSide of [-1, 1]) {
+    const wxCenter = sSide * (topW * 0.5 + aiWingExt * 0.5);
+    bx(aiWingExt, 0.24, 2.5, wxCenter, bridgeFloorY - 0.14, aiWingZ, white);
+    bx(0.1, 0.88, 2.5, sSide * (topW * 0.5 + aiWingExt - 0.06), bridgeFloorY + 0.44, aiWingZ, steel);
+    bx(aiWingExt, 0.88, 0.1, wxCenter, bridgeFloorY + 0.44, aiWingZ - 1.2, steel);
+    bx(aiWingExt, 0.88, 0.1, wxCenter, bridgeFloorY + 0.44, aiWingZ + 1.2, steel);
+  }
+  add(new THREE.Mesh(new THREE.SphereGeometry(0.24), new THREE.MeshBasicMaterial({ color: 0xff2828 })), -wid * 0.49, bridgeFloorY + 1.05, aiWingZ);
+  add(new THREE.Mesh(new THREE.SphereGeometry(0.24), new THREE.MeshBasicMaterial({ color: 0x30ff70 })), wid * 0.49, bridgeFloorY + 1.05, aiWingZ);
 
   // Twin white radar domes + spinning radar scanner on roof
   for (const dx of [-brW * 0.28, brW * 0.28]) {

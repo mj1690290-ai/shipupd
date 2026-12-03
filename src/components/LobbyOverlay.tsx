@@ -4,17 +4,24 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Coins,
   Compass,
   Footprints,
+  Fuel,
   Gift,
   Lock,
+  LogOut,
+  Mail,
   MapPin,
   Maximize2,
   Megaphone,
+  PackagePlus,
   Play,
   Plus,
   RotateCcw,
   Settings,
+  Shield,
+  ShieldAlert,
   Ship,
   Shirt,
   ShoppingCart,
@@ -27,10 +34,14 @@ import {
 } from 'lucide-react';
 import {
   ACHIEVEMENTS,
+  CARGO_BONUS_UPGRADE_COSTS,
   CHARACTER_CATALOG,
   CHAR_SPEED_UPGRADE_COSTS,
+  COIN_PACKAGES,
   CUSTOMIZER_PALETTE,
   ENGINE_UPGRADE_COSTS,
+  FUEL_CAP_UPGRADE_COSTS,
+  HULL_ARMOR_UPGRADE_COSTS,
   LEADERBOARD_NPCS,
   LOBBY_MAPS,
   MISSIONS,
@@ -41,8 +52,11 @@ import {
   claimActiveMission,
   getAchievementProgress,
   getActiveMission,
+  getCargoBonusMultForLevel,
   getCharSpeedMultForLevel,
   getEngineMultForLevel,
+  getFuelCapMultForLevel,
+  getHullArmorMultForLevel,
   getMissionMetricValue,
   getShipScaleForLevel,
   type PlayerProfile,
@@ -80,9 +94,25 @@ type LobbyModal =
   | 'leaderboard'
   | 'editName';
 
+export interface EconomyChangePayload {
+  takaDelta?: number;
+  coinsDelta?: number;
+  diamondsDelta?: number;
+  nextLevel?: number;
+  nextXp?: number;
+  nextXpToNext?: number;
+}
+
 interface LobbyOverlayProps {
   profile: PlayerProfile;
+  userEmail?: string;
+  authProviderLabel?: string;
+  isAdmin?: boolean;
   onUpdateProfile: (next: PlayerProfile) => void;
+  onEconomyUpdate?: (next: PlayerProfile, delta: EconomyChangePayload) => void;
+  onOpenPayment?: () => void;
+  onOpenAdmin?: () => void;
+  onLogout?: () => void;
   onStartGame: () => void;
   onSelectCameraView?: (view: LobbyCameraView) => void;
   onPreviewShip?: (shipId: string | null) => void;
@@ -275,7 +305,14 @@ function PortPreviewIllustration({ map }: { map: (typeof LOBBY_MAPS)[number] }) 
 
 export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
   profile,
+  userEmail,
+  authProviderLabel,
+  isAdmin = false,
   onUpdateProfile,
+  onEconomyUpdate,
+  onOpenPayment,
+  onOpenAdmin,
+  onLogout,
   onStartGame,
   onSelectCameraView,
   onPreviewShip,
@@ -328,16 +365,34 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
     onUpdateProfile({ ...profile, selectedMapIdx: nextIdx });
   };
 
+  const commitEconomy = (next: PlayerProfile, delta: EconomyChangePayload) => {
+    if (onEconomyUpdate) {
+      onEconomyUpdate(next, delta);
+    } else {
+      onUpdateProfile(next);
+    }
+  };
+
   const handleClaimFacebook = () => {
     if (fbClaimed) {
       showTempMsg('অফিশিয়াল ফেসবুক পেইজ ভিজিট করা হচ্ছে!');
       return;
     }
     const rewarded = applyXpAndRewards(profile, 500, 300, 5, 50);
-    onUpdateProfile({
-      ...rewarded,
-      socialRewards: { ...profile.socialRewards, facebookClaimed: true },
-    });
+    commitEconomy(
+      {
+        ...rewarded,
+        socialRewards: { ...profile.socialRewards, facebookClaimed: true },
+      },
+      {
+        takaDelta: 500,
+        coinsDelta: 300,
+        diamondsDelta: 5,
+        nextLevel: rewarded.level,
+        nextXp: rewarded.xp,
+        nextXpToNext: rewarded.xpToNext,
+      }
+    );
     showTempMsg('ফেসবুক গিফট: +৳৫০০, +৩০০ কয়েন ও +৫ ডায়মন্ড!');
   };
 
@@ -347,10 +402,20 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
       return;
     }
     const rewarded = applyXpAndRewards(profile, 800, 500, 10, 80);
-    onUpdateProfile({
-      ...rewarded,
-      socialRewards: { ...profile.socialRewards, youtubeClaimed: true },
-    });
+    commitEconomy(
+      {
+        ...rewarded,
+        socialRewards: { ...profile.socialRewards, youtubeClaimed: true },
+      },
+      {
+        takaDelta: 800,
+        coinsDelta: 500,
+        diamondsDelta: 10,
+        nextLevel: rewarded.level,
+        nextXp: rewarded.xp,
+        nextXpToNext: rewarded.xpToNext,
+      }
+    );
     showTempMsg('ইউটিউব গিফট: +৳৮০০, +৫০০ কয়েন ও +১০ ডায়মন্ড!');
   };
 
@@ -367,36 +432,45 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
         showTempMsg(`আরও ${ship.priceDiamonds - profile.diamonds}টি ডায়মন্ড প্রয়োজন!`);
         return;
       }
-      onUpdateProfile({
-        ...profile,
-        diamonds: profile.diamonds - ship.priceDiamonds,
-        unlockedShips: [...profile.unlockedShips, shipId],
-        selectedShipId: shipId,
-      });
+      commitEconomy(
+        {
+          ...profile,
+          diamonds: profile.diamonds - ship.priceDiamonds,
+          unlockedShips: [...profile.unlockedShips, shipId],
+          selectedShipId: shipId,
+        },
+        { diamondsDelta: -ship.priceDiamonds }
+      );
       showTempMsg(`${ship.nameBn} আনলক সম্পন্ন!`);
     } else if (ship.priceTaka > 0) {
       if (profile.taka < ship.priceTaka) {
         showTempMsg(`আরও ৳${(ship.priceTaka - profile.taka).toLocaleString()} টাকা প্রয়োজন!`);
         return;
       }
-      onUpdateProfile({
-        ...profile,
-        taka: profile.taka - ship.priceTaka,
-        unlockedShips: [...profile.unlockedShips, shipId],
-        selectedShipId: shipId,
-      });
+      commitEconomy(
+        {
+          ...profile,
+          taka: profile.taka - ship.priceTaka,
+          unlockedShips: [...profile.unlockedShips, shipId],
+          selectedShipId: shipId,
+        },
+        { takaDelta: -ship.priceTaka }
+      );
       showTempMsg(`${ship.nameBn} বাংলা টাকায় আনলক সম্পন্ন!`);
     } else {
       if (profile.coins < ship.priceCoins) {
         showTempMsg(`আরও ${ship.priceCoins - profile.coins} কয়েন প্রয়োজন!`);
         return;
       }
-      onUpdateProfile({
-        ...profile,
-        coins: profile.coins - ship.priceCoins,
-        unlockedShips: [...profile.unlockedShips, shipId],
-        selectedShipId: shipId,
-      });
+      commitEconomy(
+        {
+          ...profile,
+          coins: profile.coins - ship.priceCoins,
+          unlockedShips: [...profile.unlockedShips, shipId],
+          selectedShipId: shipId,
+        },
+        { coinsDelta: -ship.priceCoins }
+      );
       showTempMsg(`${ship.nameBn} আনলক সম্পন্ন!`);
     }
   };
@@ -414,36 +488,45 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
         showTempMsg(`আরও ${ch.priceDiamonds - profile.diamonds}টি ডায়মন্ড প্রয়োজন!`);
         return;
       }
-      onUpdateProfile({
-        ...profile,
-        diamonds: profile.diamonds - ch.priceDiamonds,
-        unlockedChars: [...profile.unlockedChars, charId],
-        selectedCharId: charId,
-      });
+      commitEconomy(
+        {
+          ...profile,
+          diamonds: profile.diamonds - ch.priceDiamonds,
+          unlockedChars: [...profile.unlockedChars, charId],
+          selectedCharId: charId,
+        },
+        { diamondsDelta: -ch.priceDiamonds }
+      );
       showTempMsg(`${ch.nameBn} আনলক সম্পন্ন!`);
     } else if (ch.priceTaka > 0) {
       if (profile.taka < ch.priceTaka) {
         showTempMsg(`আরও ৳${(ch.priceTaka - profile.taka).toLocaleString()} টাকা প্রয়োজন!`);
         return;
       }
-      onUpdateProfile({
-        ...profile,
-        taka: profile.taka - ch.priceTaka,
-        unlockedChars: [...profile.unlockedChars, charId],
-        selectedCharId: charId,
-      });
+      commitEconomy(
+        {
+          ...profile,
+          taka: profile.taka - ch.priceTaka,
+          unlockedChars: [...profile.unlockedChars, charId],
+          selectedCharId: charId,
+        },
+        { takaDelta: -ch.priceTaka }
+      );
       showTempMsg(`${ch.nameBn} বাংলা টাকায় আনলক সম্পন্ন!`);
     } else {
       if (profile.coins < ch.priceCoins) {
         showTempMsg(`আরও ${ch.priceCoins - profile.coins} কয়েন প্রয়োজন!`);
         return;
       }
-      onUpdateProfile({
-        ...profile,
-        coins: profile.coins - ch.priceCoins,
-        unlockedChars: [...profile.unlockedChars, charId],
-        selectedCharId: charId,
-      });
+      commitEconomy(
+        {
+          ...profile,
+          coins: profile.coins - ch.priceCoins,
+          unlockedChars: [...profile.unlockedChars, charId],
+          selectedCharId: charId,
+        },
+        { coinsDelta: -ch.priceCoins }
+      );
       showTempMsg(`${ch.nameBn} আনলক সম্পন্ন!`);
     }
   };
@@ -454,7 +537,17 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
       return;
     }
     const rewarded = applyXpAndRewards(profile, 1000, 500, 10, 100);
-    onUpdateProfile({ ...rewarded, lastDailyClaimMs: Date.now() });
+    commitEconomy(
+      { ...rewarded, lastDailyClaimMs: Date.now() },
+      {
+        takaDelta: 1000,
+        coinsDelta: 500,
+        diamondsDelta: 10,
+        nextLevel: rewarded.level,
+        nextXp: rewarded.xp,
+        nextXpToNext: rewarded.xpToNext,
+      }
+    );
     showTempMsg('+৳১,০০০, +৫০০ কয়েন, +১০ ডায়মন্ড ও +১০০ XP পাওয়া গেছে!');
   };
 
@@ -464,17 +557,34 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
     if (getAchievementProgress(ach, profile) < ach.target) return;
     const rewardTaka = ach.rewardTaka ?? ach.rewardCoins * 2;
     const rewarded = applyXpAndRewards(profile, rewardTaka, ach.rewardCoins, ach.rewardDiamonds, 60);
-    onUpdateProfile({
-      ...rewarded,
-      claimedAchievements: [...profile.claimedAchievements, achId],
-    });
+    commitEconomy(
+      {
+        ...rewarded,
+        claimedAchievements: [...profile.claimedAchievements, achId],
+      },
+      {
+        takaDelta: rewardTaka,
+        coinsDelta: ach.rewardCoins,
+        diamondsDelta: ach.rewardDiamonds,
+        nextLevel: rewarded.level,
+        nextXp: rewarded.xp,
+        nextXpToNext: rewarded.xpToNext,
+      }
+    );
     showTempMsg(`${ach.titleBn} পুরস্কার (+৳${rewardTaka}) গৃহীত!`);
   };
 
   const handleClaimMission = () => {
     const res = claimActiveMission(profile);
     if (!res) return;
-    onUpdateProfile(res.next);
+    commitEconomy(res.next, {
+      takaDelta: res.mission.rewardTaka,
+      coinsDelta: res.mission.rewardCoins,
+      diamondsDelta: res.mission.rewardDiamonds,
+      nextLevel: res.next.level,
+      nextXp: res.next.xp,
+      nextXpToNext: res.next.xpToNext,
+    });
     showTempMsg(`মিশন সম্পন্ন: +৳${res.mission.rewardTaka} ও +${res.mission.rewardCoins} কয়েন!`);
   };
 
@@ -609,7 +719,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
             </span>
           </div>
 
-          {/* Coins */}
+          {/* Coins + bKash/Nagad Top-up Button */}
           <div className="lobby-blue-panel rounded-full pl-1 pr-0.5 py-0.5 flex items-center gap-0.5 shrink-0">
             <GoldCoinSvg className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
             <span className="text-[9.5px] sm:text-[11px] font-black text-white tabular-nums px-0.5">
@@ -617,9 +727,9 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
             </span>
             <button
               type="button"
-              onClick={() => setModal('shop')}
+              onClick={() => (onOpenPayment ? onOpenPayment() : setModal('shop'))}
               className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-gradient-to-b from-emerald-400 to-emerald-600 border border-emerald-200 flex items-center justify-center text-white shadow cursor-pointer active:scale-95"
-              title="কয়েন ঢোকান / আপগ্রেড দোকান"
+              title="বিকাশ / নগদ দিয়ে কয়েন কিনুন"
             >
               <Plus className="w-2 h-2 sm:w-2.5 sm:h-2.5 stroke-[3]" />
             </button>
@@ -635,7 +745,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
               type="button"
               onClick={() => setModal('shop')}
               className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-gradient-to-b from-emerald-400 to-emerald-600 border border-emerald-200 flex items-center justify-center text-white shadow cursor-pointer active:scale-95"
-              title="ডায়মন্ড ও কয়েন দোকান"
+              title="ডায়মন্ড ও আপগ্রেড দোকান"
             >
               <Plus className="w-2 h-2 sm:w-2.5 sm:h-2.5 stroke-[3]" />
             </button>
@@ -664,8 +774,30 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
           </div>
         </div>
 
-        {/* Zone 3: PWA Install + 4 Compact Action Tiles */}
+        {/* Zone 3: Admin Badge (Admin Only) + Coin Buy + PWA Install + 4 Compact Action Tiles */}
         <div className="flex items-center gap-1 pointer-events-auto shrink-0">
+          {isAdmin && onOpenAdmin && (
+            <button
+              type="button"
+              onClick={onOpenAdmin}
+              className="px-2 h-8 sm:h-9 rounded-lg bg-gradient-to-b from-rose-500 to-rose-700 border border-rose-300/80 text-white text-[9px] sm:text-[10px] font-black flex items-center gap-1 shadow-lg cursor-pointer active:scale-95"
+              title="অ্যাডমিন কন্ট্রোল প্যানেল"
+            >
+              <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden md:inline whitespace-nowrap">অ্যাডমিন</span>
+            </button>
+          )}
+          {onOpenPayment && (
+            <button
+              type="button"
+              onClick={onOpenPayment}
+              className="px-2 h-8 sm:h-9 rounded-lg lobby-gold-btn text-slate-950 text-[9px] sm:text-[10px] font-black flex items-center gap-1 shadow-md cursor-pointer active:scale-95"
+              title="বিকাশ ও নগদে কয়েন কিনুন"
+            >
+              <Coins className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline whitespace-nowrap">কয়েন কিনুন</span>
+            </button>
+          )}
           <PWAInstallButton />
           {[
             { id: 'achievements' as const, label: 'অর্জন', icon: <Trophy className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300" /> },
@@ -961,10 +1093,23 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
         const charLv = profile.charSpeedLevel;
         const charMax = charLv >= 5;
         const charCost = charMax ? 0 : CHAR_SPEED_UPGRADE_COSTS[charLv - 1];
+        const armorLv = profile.hullArmorLevel;
+        const armorMax = armorLv >= 5;
+        const armorCost = armorMax ? 0 : HULL_ARMOR_UPGRADE_COSTS[armorLv - 1];
+        const fuelLv = profile.fuelCapLevel;
+        const fuelMax = fuelLv >= 5;
+        const fuelCost = fuelMax ? 0 : FUEL_CAP_UPGRADE_COSTS[fuelLv - 1];
+        const cargoLv = profile.cargoBonusLevel;
+        const cargoMax = cargoLv >= 5;
+        const cargoCost = cargoMax ? 0 : CARGO_BONUS_UPGRADE_COSTS[cargoLv - 1];
 
         const topKnots = Math.round(
           ship.maxKnots * getEngineMultForLevel(engLv) * (profile.settings.engineTuneBonus ? 1.12 : 1)
         );
+        const speedPct = Math.min(100, Math.round((topKnots / 64) * 100));
+        const armorPct = Math.round(getHullArmorMultForLevel(armorLv) * 100);
+        const fuelPct = Math.round(getFuelCapMultForLevel(fuelLv) * 100);
+        const cargoPct = Math.round(getCargoBonusMultForLevel(cargoLv) * 100);
 
         return (
           <div className="fixed inset-0 z-50 pointer-events-none flex flex-col justify-between p-2 sm:p-3">
@@ -974,10 +1119,10 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                 <Ship className="w-4 h-4 sm:w-5 sm:h-5 text-amber-300 shrink-0" />
                 <div className="min-w-0">
                   <div className="text-xs sm:text-sm font-black text-white leading-tight truncate">
-                    কাস্টমাইজ করুন · CUSTOMIZE YOUR SHIP
+                    জাহাজ ও আপগ্রেড স্টুডিও · SHIP STUDIO
                   </div>
                   <div className="text-[9.5px] text-cyan-200/85 truncate">
-                    মডেল, রঙ (A–Z), ক্যামেরা ভিউ এবং আপগ্রেড
+                    মডেল, রঙ (A–Z), ক্যামেরা ভিউ এবং ৬টি পাওয়ার আপগ্রেড
                   </div>
                 </div>
               </div>
@@ -989,9 +1134,17 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-950/75 border border-amber-400/40 text-[10px] font-black text-amber-300 tabular-nums">
                   🪙{profile.coins.toLocaleString()}
                 </span>
-                <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-950/75 border border-cyan-400/40 text-[10px] font-black text-cyan-200 tabular-nums">
-                  💎{profile.diamonds.toLocaleString()}
-                </span>
+                {onOpenPayment && (
+                  <button
+                    type="button"
+                    onClick={onOpenPayment}
+                    className="px-2 py-1 rounded-lg lobby-gold-btn text-slate-950 text-[10px] font-black flex items-center gap-1 cursor-pointer"
+                    title="বিকাশ / নগদে কয়েন কিনুন"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span className="hidden md:inline">কয়েন কিনুন</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={resetShipColors}
@@ -1132,126 +1285,135 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                 </div>
               </aside>
 
-              {/* RIGHT DETAILS & UPGRADES PANEL */}
-              <aside className="pointer-events-auto w-[220px] sm:w-[264px] max-h-full lobby-blue-panel rounded-2xl p-2.5 flex flex-col justify-between gap-2 overflow-y-auto shadow-2xl">
+              {/* RIGHT DETAILS & 6-SUBSYSTEM UPGRADES PANEL */}
+              <aside className="pointer-events-auto w-[232px] sm:w-[276px] max-h-full lobby-blue-panel rounded-2xl p-2.5 flex flex-col justify-between gap-2 overflow-y-auto shadow-2xl">
                 <div className="space-y-2">
                   <div className="text-[10px] font-black tracking-wider text-amber-300 uppercase border-b border-cyan-400/25 pb-1">
-                    DETAILS & UPGRADES · তথ্য ও আপগ্রেড
+                    SHIP SPECS & UPGRADES · তথ্য ও আপগ্রেড
                   </div>
 
-                  {/* Specs Table */}
-                  <div className="rounded-xl bg-slate-950/65 border border-cyan-400/30 p-2 space-y-1 text-[10.5px]">
+                  {/* Specs Table + Visual Performance Bars */}
+                  <div className="rounded-xl bg-slate-950/70 border border-cyan-400/30 p-2 space-y-1.5 text-[10px]">
                     <div className="flex justify-between gap-2">
-                      <span className="text-cyan-200/80">নাম:</span>
+                      <span className="text-cyan-200/80">জাহাজ:</span>
                       <span className="font-black text-white truncate">{ship.nameBn}</span>
                     </div>
-                    <div className="flex justify-between gap-2">
-                      <span className="text-cyan-200/80">মডেল:</span>
-                      <span className="font-bold text-cyan-200 truncate">{ship.nameEn}</span>
-                    </div>
-                    <div className="flex justify-between gap-2 tabular-nums">
-                      <span className="text-cyan-200/80">সর্বোচ্চ গতি:</span>
-                      <span className="font-black text-amber-300">{topKnots} নট</span>
-                    </div>
-                    <div className="flex justify-between gap-2 tabular-nums">
-                      <span className="text-cyan-200/80">কার্গো স্লট:</span>
-                      <span className="font-black text-emerald-300">{ship.capacity} কন্টেইনার</span>
-                    </div>
-                    <div className="flex justify-between gap-2 tabular-nums">
-                      <span className="text-cyan-200/80">সাইজ / শক্তি:</span>
-                      <span className="font-black text-white">
-                        {Math.round(getShipScaleForLevel(sizeLv) * 100)}% / {Math.round(getEngineMultForLevel(engLv) * 100)}%
-                      </span>
-                    </div>
+                    {[
+                      { label: `সর্বোচ্চ গতি (${topKnots} নট)`, pct: speedPct, color: 'from-amber-400 to-orange-500' },
+                      { label: `হাল আর্মার (${armorPct}%)`, pct: Math.min(100, Math.round((armorPct / 150) * 100)), color: 'from-sky-400 to-blue-600' },
+                      { label: `ফুয়েল ক্ষমতা (${fuelPct}%)`, pct: Math.min(100, Math.round((fuelPct / 175) * 100)), color: 'from-cyan-400 to-teal-500' },
+                      { label: `কার্গো আয় (${cargoPct}%)`, pct: Math.min(100, Math.round((cargoPct / 155) * 100)), color: 'from-emerald-400 to-green-500' },
+                    ].map((stat) => (
+                      <div key={stat.label} className="space-y-0.5">
+                        <div className="flex justify-between text-[9px] font-bold text-cyan-100">
+                          <span>{stat.label}</span>
+                          <span>{stat.pct}%</span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-slate-900 overflow-hidden border border-white/10">
+                          <div className={`h-full bg-gradient-to-r ${stat.color} transition-all duration-300`} style={{ width: `${stat.pct}%` }} />
+                        </div>
+                      </div>
+                    ))}
                   </div>
 
-                  {/* Inline A-to-Z Upgrades */}
-                  <div className="rounded-xl bg-slate-950/65 border border-cyan-400/30 p-2 space-y-1.5">
+                  {/* 6 Upgrade Subsystems + Turbo */}
+                  <div className="rounded-xl bg-slate-950/70 border border-cyan-400/30 p-2 space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <span className="text-[9.5px] font-black text-cyan-300">এ টু জেড আপগ্রেড</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onUpdateProfile({ ...profile, coins: profile.coins + 500 });
-                          showTempMsg('+৫০০ 🪙 বোনাস যুক্ত হয়েছে!');
-                        }}
-                        className="px-1.5 py-0.5 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[9px] font-black cursor-pointer"
-                      >
-                        +৫০০ 🪙
-                      </button>
+                      <span className="text-[9.5px] font-black text-cyan-300">৬টি সিস্টেম আপগ্রেড</span>
+                      {onOpenPayment && (
+                        <button
+                          type="button"
+                          onClick={onOpenPayment}
+                          className="px-1.5 py-0.5 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 text-[8.5px] font-black cursor-pointer"
+                        >
+                          + কয়েন কিনুন
+                        </button>
+                      )}
                     </div>
 
-                    {/* Ship Size Lv */}
-                    <div className="flex items-center justify-between gap-1.5 bg-slate-900/80 rounded-lg px-2 py-1 border border-white/10">
-                      <div className="min-w-0">
-                        <div className="text-[10px] font-black text-white truncate">জাহাজ সাইজ (Lv.{sizeLv}/5)</div>
-                        <div className="text-[8.5px] text-cyan-200/75">{Math.round(getShipScaleForLevel(sizeLv) * 100)}% আকার</div>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={sizeMax}
-                        onClick={() => {
-                          if (sizeMax) return;
-                          if (profile.coins < sizeCost) {
-                            showTempMsg(`আরও ${sizeCost - profile.coins} 🪙 প্রয়োজন!`);
-                            return;
-                          }
-                          onUpdateProfile({ ...profile, coins: profile.coins - sizeCost, shipScaleLevel: sizeLv + 1 });
+                    {[
+                      {
+                        title: `জাহাজ সাইজ (Lv.${sizeLv}/5)`,
+                        sub: `${Math.round(getShipScaleForLevel(sizeLv) * 100)}% আকার`,
+                        max: sizeMax,
+                        cost: sizeCost,
+                        onUpgrade: () => {
+                          if (profile.coins < sizeCost) return showTempMsg(`আরও ${sizeCost - profile.coins} 🪙 প্রয়োজন!`);
+                          commitEconomy({ ...profile, coins: profile.coins - sizeCost, shipScaleLevel: sizeLv + 1 }, { coinsDelta: -sizeCost });
                           showTempMsg(`জাহাজ সাইজ Lv.${sizeLv + 1}!`);
-                        }}
-                        className="px-2 py-1 rounded-md lobby-gold-btn text-slate-950 text-[9.5px] font-black disabled:opacity-50 cursor-pointer shrink-0"
-                      >
-                        {sizeMax ? 'ম্যাক্স' : `🪙${sizeCost}`}
-                      </button>
-                    </div>
-
-                    {/* Engine Power Lv */}
-                    <div className="flex items-center justify-between gap-1.5 bg-slate-900/80 rounded-lg px-2 py-1 border border-white/10">
-                      <div className="min-w-0">
-                        <div className="text-[10px] font-black text-white truncate">ইঞ্জিন স্পিড (Lv.{engLv}/5)</div>
-                        <div className="text-[8.5px] text-cyan-200/75">{Math.round(getEngineMultForLevel(engLv) * 100)}% গতি</div>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={engMax}
-                        onClick={() => {
-                          if (engMax) return;
-                          if (profile.coins < engCost) {
-                            showTempMsg(`আরও ${engCost - profile.coins} 🪙 প্রয়োজন!`);
-                            return;
-                          }
-                          onUpdateProfile({ ...profile, coins: profile.coins - engCost, enginePowerLevel: engLv + 1 });
+                        },
+                      },
+                      {
+                        title: `ইঞ্জিন স্পিড (Lv.${engLv}/5)`,
+                        sub: `${Math.round(getEngineMultForLevel(engLv) * 100)}% গতি`,
+                        max: engMax,
+                        cost: engCost,
+                        onUpgrade: () => {
+                          if (profile.coins < engCost) return showTempMsg(`আরও ${engCost - profile.coins} 🪙 প্রয়োজন!`);
+                          commitEconomy({ ...profile, coins: profile.coins - engCost, enginePowerLevel: engLv + 1 }, { coinsDelta: -engCost });
                           showTempMsg(`ইঞ্জিন স্পিড Lv.${engLv + 1}!`);
-                        }}
-                        className="px-2 py-1 rounded-md lobby-gold-btn text-slate-950 text-[9.5px] font-black disabled:opacity-50 cursor-pointer shrink-0"
-                      >
-                        {engMax ? 'ম্যাক্স' : `🪙${engCost}`}
-                      </button>
-                    </div>
-
-                    {/* Char Speed Lv */}
-                    <div className="flex items-center justify-between gap-1.5 bg-slate-900/80 rounded-lg px-2 py-1 border border-white/10">
-                      <div className="min-w-0">
-                        <div className="text-[10px] font-black text-white truncate">ক্যারেক্টার স্পিড (Lv.{charLv}/5)</div>
-                        <div className="text-[8.5px] text-cyan-200/75">{Math.round(getCharSpeedMultForLevel(charLv) * 100)}% হাঁটা</div>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={charMax}
-                        onClick={() => {
-                          if (charMax) return;
-                          if (profile.coins < charCost) {
-                            showTempMsg(`আরও ${charCost - profile.coins} 🪙 প্রয়োজন!`);
-                            return;
-                          }
-                          onUpdateProfile({ ...profile, coins: profile.coins - charCost, charSpeedLevel: charLv + 1 });
+                        },
+                      },
+                      {
+                        title: `হাল আর্মার (Lv.${armorLv}/5)`,
+                        sub: `${armorPct}% সুরক্ষা`,
+                        max: armorMax,
+                        cost: armorCost,
+                        onUpgrade: () => {
+                          if (profile.coins < armorCost) return showTempMsg(`আরও ${armorCost - profile.coins} 🪙 প্রয়োজন!`);
+                          commitEconomy({ ...profile, coins: profile.coins - armorCost, hullArmorLevel: armorLv + 1 }, { coinsDelta: -armorCost });
+                          showTempMsg(`হাল আর্মার Lv.${armorLv + 1}!`);
+                        },
+                      },
+                      {
+                        title: `ফুয়েল ট্যাংক (Lv.${fuelLv}/5)`,
+                        sub: `${fuelPct}% ধারণক্ষমতা`,
+                        max: fuelMax,
+                        cost: fuelCost,
+                        onUpgrade: () => {
+                          if (profile.coins < fuelCost) return showTempMsg(`আরও ${fuelCost - profile.coins} 🪙 প্রয়োজন!`);
+                          commitEconomy({ ...profile, coins: profile.coins - fuelCost, fuelCapLevel: fuelLv + 1 }, { coinsDelta: -fuelCost });
+                          showTempMsg(`ফুয়েল ট্যাংক Lv.${fuelLv + 1}!`);
+                        },
+                      },
+                      {
+                        title: `কার্গো প্রফিট (Lv.${cargoLv}/5)`,
+                        sub: `${cargoPct}% ভাড়া বোনাস`,
+                        max: cargoMax,
+                        cost: cargoCost,
+                        onUpgrade: () => {
+                          if (profile.coins < cargoCost) return showTempMsg(`আরও ${cargoCost - profile.coins} 🪙 প্রয়োজন!`);
+                          commitEconomy({ ...profile, coins: profile.coins - cargoCost, cargoBonusLevel: cargoLv + 1 }, { coinsDelta: -cargoCost });
+                          showTempMsg(`কার্গো প্রফিট Lv.${cargoLv + 1}!`);
+                        },
+                      },
+                      {
+                        title: `ক্যারেক্টার স্পিড (Lv.${charLv}/5)`,
+                        sub: `${Math.round(getCharSpeedMultForLevel(charLv) * 100)}% হাঁটা`,
+                        max: charMax,
+                        cost: charCost,
+                        onUpgrade: () => {
+                          if (profile.coins < charCost) return showTempMsg(`আরও ${charCost - profile.coins} 🪙 প্রয়োজন!`);
+                          commitEconomy({ ...profile, coins: profile.coins - charCost, charSpeedLevel: charLv + 1 }, { coinsDelta: -charCost });
                           showTempMsg(`ক্যারেক্টার স্পিড Lv.${charLv + 1}!`);
-                        }}
-                        className="px-2 py-1 rounded-md lobby-gold-btn text-slate-950 text-[9.5px] font-black disabled:opacity-50 cursor-pointer shrink-0"
-                      >
-                        {charMax ? 'ম্যাক্স' : `🪙${charCost}`}
-                      </button>
-                    </div>
+                        },
+                      },
+                    ].map((row) => (
+                      <div key={row.title} className="flex items-center justify-between gap-1.5 bg-slate-900/80 rounded-lg px-2 py-1 border border-white/10">
+                        <div className="min-w-0">
+                          <div className="text-[10px] font-black text-white truncate">{row.title}</div>
+                          <div className="text-[8.5px] text-cyan-200/75">{row.sub}</div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={row.max}
+                          onClick={row.onUpgrade}
+                          className="px-2 py-1 rounded-md lobby-gold-btn text-slate-950 text-[9.5px] font-black disabled:opacity-50 cursor-pointer shrink-0"
+                        >
+                          {row.max ? 'ম্যাক্স' : `🪙${row.cost}`}
+                        </button>
+                      </div>
+                    ))}
 
                     {/* Turbo Boost */}
                     <div className="flex items-center justify-between gap-1.5 bg-slate-900/80 rounded-lg px-2 py-1 border border-white/10">
@@ -1268,11 +1430,14 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                             showTempMsg('৳২,০০০ টাকা প্রয়োজন!');
                             return;
                           }
-                          onUpdateProfile({
-                            ...profile,
-                            taka: profile.taka - 2000,
-                            settings: { ...profile.settings, engineTuneBonus: true },
-                          });
+                          commitEconomy(
+                            {
+                              ...profile,
+                              taka: profile.taka - 2000,
+                              settings: { ...profile.settings, engineTuneBonus: true },
+                            },
+                            { takaDelta: -2000 }
+                          );
                           showTempMsg('টার্বো বুস্ট চালু!');
                         }}
                         className="px-2 py-1 rounded-md lobby-gold-btn text-slate-950 text-[9.5px] font-black disabled:opacity-55 cursor-pointer shrink-0"
@@ -1520,33 +1685,62 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                 </div>
               )}
 
-              {/* Shop: Open Coin Top-ups & Coin/Taka Vessel Upgrades */}
+              {/* Shop: Real Coin Store (bKash/Nagad) & Vessel Upgrades */}
               {modal === 'shop' && (
                 <div className="space-y-3">
-                  {/* Section 1: Coin Top-up / Deposit */}
-                  <div className="text-xs font-black text-amber-300 px-1">কয়েন ডিপোজিট (যে কেউ কয়েন ঢুকাতে পারবেন):</div>
-                  <div className="rounded-xl p-3 border-2 border-emerald-400/65 bg-emerald-950/30 flex items-center justify-between gap-3">
-                    <div>
-                      <div className="text-sm font-black text-white">ফ্রি কয়েন বোনাস (+৫০০ 🪙)</div>
-                      <div className="text-xs text-emerald-200/85">তাৎক্ষণিক অ্যাকাউন্টে কয়েন ঢোকান ও আপগ্রেড করুন।</div>
+                  {/* Section 1: Official Taka-to-Coin Packages via bKash & Nagad */}
+                  <div className="rounded-xl p-3.5 border-2 border-amber-400/70 bg-gradient-to-br from-[#162744] to-[#0c1a30] space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-sm font-black text-amber-300 flex items-center gap-1.5">
+                          <Coins className="w-4 h-4" />
+                          বিকাশ ও নগদে কয়েন কিনুন
+                        </div>
+                        <div className="text-[11px] text-cyan-100/85">
+                          প্যাকেজ সিলেক্ট করে Send Money করুন — অ্যাডমিন অ্যাপ্রুভ করলেই কয়েন জমা হবে
+                        </div>
+                      </div>
+                      {onOpenPayment && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setModal(null);
+                            onOpenPayment();
+                          }}
+                          className="px-4 py-2 rounded-xl lobby-gold-btn text-slate-950 text-xs font-black cursor-pointer shadow-lg whitespace-nowrap"
+                        >
+                          পেমেন্ট স্ক্রিন খুলুন →
+                        </button>
+                      )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onUpdateProfile({ ...profile, coins: profile.coins + 500 });
-                        showTempMsg('+৫০০ 🪙 কয়েন অ্যাকাউন্টে যুক্ত হয়েছে!');
-                      }}
-                      className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer shrink-0 whitespace-nowrap shadow"
-                    >
-                      +৫০০ 🪙 ঢোকান
-                    </button>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {COIN_PACKAGES.map((pkg) => (
+                        <button
+                          key={pkg.id}
+                          type="button"
+                          onClick={() => {
+                            if (onOpenPayment) {
+                              setModal(null);
+                              onOpenPayment();
+                            }
+                          }}
+                          className="rounded-lg border border-amber-400/40 hover:border-amber-300 bg-slate-950/75 p-2 text-left cursor-pointer transition"
+                        >
+                          <div className="text-[10px] font-bold text-cyan-200 truncate">{pkg.labelBn}</div>
+                          <div className="text-xs font-black text-white tabular-nums">{pkg.coins.toLocaleString()} 🪙</div>
+                          <div className="text-[11px] font-black text-emerald-300">৳ {pkg.priceTaka}</div>
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
+                  {/* In-game Taka to Coin Swap Packs */}
+                  <div className="text-xs font-black text-amber-300 px-1">খেলার অর্জিত টাকা দিয়ে কয়েন এক্সচেঞ্জ:</div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div className="rounded-xl p-3 border border-cyan-400/35 bg-slate-900/70 flex items-center justify-between gap-2">
                       <div>
                         <div className="text-xs font-black text-white">+৬০০ কয়েন প্যাক</div>
-                        <div className="text-[11px] text-cyan-200/80">বাংলা টাকায় কয়েন কিনুন</div>
+                        <div className="text-[11px] text-cyan-200/80">খেলার অর্জিত টাকায়</div>
                       </div>
                       <button
                         type="button"
@@ -1555,7 +1749,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                             showTempMsg('৳১,০০০ টাকা প্রয়োজন!');
                             return;
                           }
-                          onUpdateProfile({ ...profile, taka: profile.taka - 1000, coins: profile.coins + 600 });
+                          commitEconomy({ ...profile, taka: profile.taka - 1000, coins: profile.coins + 600 }, { takaDelta: -1000, coinsDelta: 600 });
                           showTempMsg('+৬০০ 🪙 যুক্ত হয়েছে!');
                         }}
                         className="px-3 py-1.5 rounded-xl lobby-gold-btn text-slate-950 text-xs font-black cursor-pointer shrink-0 whitespace-nowrap"
@@ -1576,7 +1770,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                             showTempMsg('৳৩,৫০০ টাকা প্রয়োজন!');
                             return;
                           }
-                          onUpdateProfile({ ...profile, taka: profile.taka - 3500, coins: profile.coins + 2500 });
+                          commitEconomy({ ...profile, taka: profile.taka - 3500, coins: profile.coins + 2500 }, { takaDelta: -3500, coinsDelta: 2500 });
                           showTempMsg('+২,৫০০ 🪙 যুক্ত হয়েছে!');
                         }}
                         className="px-3 py-1.5 rounded-xl lobby-gold-btn text-slate-950 text-xs font-black cursor-pointer shrink-0 whitespace-nowrap"
@@ -1586,28 +1780,88 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                     </div>
                   </div>
 
-                  {/* Section 2: Ship Size, Speed & Character Speed Upgrades */}
+                  {/* Section 2: Ship Size, Engine, Armor, Fuel, Cargo & Character Speed Upgrades */}
                   <div className="text-xs font-black text-cyan-300 px-1 pt-1">জাহাজ ও ক্যারেক্টার আপগ্রেড (কয়েন / টাকায়):</div>
 
-                  {/* Ship Size Upgrade */}
-                  {(() => {
-                    const lv = profile.shipScaleLevel;
-                    const maxed = lv >= 5;
-                    const cost = maxed ? 0 : SHIP_SIZE_UPGRADE_COSTS[lv - 1];
-                    const curPct = Math.round(getShipScaleForLevel(lv) * 100);
+                  {[
+                    {
+                      icon: <Maximize2 className="w-4 h-4 text-cyan-300" />,
+                      iconCls: 'bg-cyan-500/20 border-cyan-400/40',
+                      lv: profile.shipScaleLevel,
+                      costs: SHIP_SIZE_UPGRADE_COSTS,
+                      title: `জাহাজ বড় করুন (Lv.${profile.shipScaleLevel}/5)`,
+                      desc: `আকার: ${Math.round(getShipScaleForLevel(profile.shipScaleLevel) * 100)}%`,
+                      onBuy: (cost: number, nextLv: number) =>
+                        commitEconomy({ ...profile, coins: profile.coins - cost, shipScaleLevel: nextLv }, { coinsDelta: -cost }),
+                      msg: (nextLv: number) => `জাহাজ সাইজ Lv.${nextLv}-এ উন্নীত!`,
+                    },
+                    {
+                      icon: <Zap className="w-4 h-4 text-amber-300" />,
+                      iconCls: 'bg-amber-500/20 border-amber-400/40',
+                      lv: profile.enginePowerLevel,
+                      costs: ENGINE_UPGRADE_COSTS,
+                      title: `জাহাজের স্পিড ও পাওয়ার (Lv.${profile.enginePowerLevel}/5)`,
+                      desc: `বর্তমান গতি ও ইঞ্জিন ক্ষমতা: ${Math.round(getEngineMultForLevel(profile.enginePowerLevel) * 100)}%`,
+                      onBuy: (cost: number, nextLv: number) =>
+                        commitEconomy({ ...profile, coins: profile.coins - cost, enginePowerLevel: nextLv }, { coinsDelta: -cost }),
+                      msg: (nextLv: number) => `জাহাজের স্পিড Lv.${nextLv}-এ উন্নীত!`,
+                    },
+                    {
+                      icon: <Shield className="w-4 h-4 text-sky-300" />,
+                      iconCls: 'bg-sky-500/20 border-sky-400/40',
+                      lv: profile.hullArmorLevel,
+                      costs: HULL_ARMOR_UPGRADE_COSTS,
+                      title: `হাল আর্মার ও স্থায়িত্ব (Lv.${profile.hullArmorLevel}/5)`,
+                      desc: `হাল সুরক্ষা: ${Math.round(getHullArmorMultForLevel(profile.hullArmorLevel) * 100)}%`,
+                      onBuy: (cost: number, nextLv: number) =>
+                        commitEconomy({ ...profile, coins: profile.coins - cost, hullArmorLevel: nextLv }, { coinsDelta: -cost }),
+                      msg: (nextLv: number) => `হাল আর্মার Lv.${nextLv}-এ উন্নীত!`,
+                    },
+                    {
+                      icon: <Fuel className="w-4 h-4 text-teal-300" />,
+                      iconCls: 'bg-teal-500/20 border-teal-400/40',
+                      lv: profile.fuelCapLevel,
+                      costs: FUEL_CAP_UPGRADE_COSTS,
+                      title: `ফুয়েল ট্যাংক ক্ষমতা (Lv.${profile.fuelCapLevel}/5)`,
+                      desc: `জ্বালানি রেঞ্জ: ${Math.round(getFuelCapMultForLevel(profile.fuelCapLevel) * 100)}%`,
+                      onBuy: (cost: number, nextLv: number) =>
+                        commitEconomy({ ...profile, coins: profile.coins - cost, fuelCapLevel: nextLv }, { coinsDelta: -cost }),
+                      msg: (nextLv: number) => `ফুয়েল ট্যাংক Lv.${nextLv}-এ উন্নীত!`,
+                    },
+                    {
+                      icon: <PackagePlus className="w-4 h-4 text-emerald-300" />,
+                      iconCls: 'bg-emerald-500/20 border-emerald-400/40',
+                      lv: profile.cargoBonusLevel,
+                      costs: CARGO_BONUS_UPGRADE_COSTS,
+                      title: `কার্গো ডেলিভারি প্রফিট (Lv.${profile.cargoBonusLevel}/5)`,
+                      desc: `আয় বোনাস: ${Math.round(getCargoBonusMultForLevel(profile.cargoBonusLevel) * 100)}%`,
+                      onBuy: (cost: number, nextLv: number) =>
+                        commitEconomy({ ...profile, coins: profile.coins - cost, cargoBonusLevel: nextLv }, { coinsDelta: -cost }),
+                      msg: (nextLv: number) => `কার্গো প্রফিট Lv.${nextLv}-এ উন্নীত!`,
+                    },
+                    {
+                      icon: <Footprints className="w-4 h-4 text-emerald-300" />,
+                      iconCls: 'bg-emerald-500/20 border-emerald-400/40',
+                      lv: profile.charSpeedLevel,
+                      costs: CHAR_SPEED_UPGRADE_COSTS,
+                      title: `ক্যারেক্টার স্পিড (Lv.${profile.charSpeedLevel}/5)`,
+                      desc: `হাঁটা ও দৌড়ের গতি: ${Math.round(getCharSpeedMultForLevel(profile.charSpeedLevel) * 100)}%`,
+                      onBuy: (cost: number, nextLv: number) =>
+                        commitEconomy({ ...profile, coins: profile.coins - cost, charSpeedLevel: nextLv }, { coinsDelta: -cost }),
+                      msg: (nextLv: number) => `ক্যারেক্টার স্পিড Lv.${nextLv}-এ উন্নীত!`,
+                    },
+                  ].map((item) => {
+                    const maxed = item.lv >= 5;
+                    const cost = maxed ? 0 : item.costs[item.lv - 1];
                     return (
-                      <div className="rounded-xl p-3 border border-cyan-400/35 bg-slate-900/70 flex items-center justify-between gap-3">
+                      <div key={item.title} className="rounded-xl p-3 border border-cyan-400/35 bg-slate-900/70 flex items-center justify-between gap-3">
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-9 h-9 rounded-lg bg-cyan-500/20 border border-cyan-400/40 flex items-center justify-center shrink-0">
-                            <Maximize2 className="w-4 h-4 text-cyan-300" />
+                          <div className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 ${item.iconCls}`}>
+                            {item.icon}
                           </div>
                           <div className="min-w-0">
-                            <div className="text-xs sm:text-sm font-black text-white">
-                              জাহাজ বড় করুন (Lv.{lv}/5)
-                            </div>
-                            <div className="text-[11px] text-cyan-200/80">
-                              আকার: {curPct}% · কার্গো আয়: +{(lv - 1) * 15}% বোনাস
-                            </div>
+                            <div className="text-xs sm:text-sm font-black text-white">{item.title}</div>
+                            <div className="text-[11px] text-cyan-200/80">{item.desc}</div>
                           </div>
                         </div>
                         <button
@@ -1619,12 +1873,8 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                               showTempMsg(`আরও ${cost - profile.coins} কয়েন প্রয়োজন!`);
                               return;
                             }
-                            onUpdateProfile({
-                              ...profile,
-                              coins: profile.coins - cost,
-                              shipScaleLevel: lv + 1,
-                            });
-                            showTempMsg(`জাহাজ সাইজ Lv.${lv + 1}-এ উন্নীত!`);
+                            item.onBuy(cost, item.lv + 1);
+                            showTempMsg(item.msg(item.lv + 1));
                           }}
                           className="px-3.5 py-2 rounded-xl lobby-gold-btn text-slate-950 text-xs font-black disabled:opacity-55 cursor-pointer shrink-0 whitespace-nowrap"
                         >
@@ -1632,97 +1882,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                         </button>
                       </div>
                     );
-                  })()}
-
-                  {/* Ship Engine Power & Speed Upgrade */}
-                  {(() => {
-                    const lv = profile.enginePowerLevel;
-                    const maxed = lv >= 5;
-                    const cost = maxed ? 0 : ENGINE_UPGRADE_COSTS[lv - 1];
-                    const curPct = Math.round(getEngineMultForLevel(lv) * 100);
-                    return (
-                      <div className="rounded-xl p-3 border border-cyan-400/35 bg-slate-900/70 flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-9 h-9 rounded-lg bg-amber-500/20 border border-amber-400/40 flex items-center justify-center shrink-0">
-                            <Zap className="w-4 h-4 text-amber-300" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="text-xs sm:text-sm font-black text-white">
-                              জাহাজের স্পিড ও পাওয়ার (Lv.{lv}/5)
-                            </div>
-                            <div className="text-[11px] text-cyan-200/80">
-                              বর্তমান গতি ও ইঞ্জিন ক্ষমতা: {curPct}%
-                            </div>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={maxed}
-                          onClick={() => {
-                            if (maxed) return;
-                            if (profile.coins < cost) {
-                              showTempMsg(`আরও ${cost - profile.coins} কয়েন প্রয়োজন!`);
-                              return;
-                            }
-                            onUpdateProfile({
-                              ...profile,
-                              coins: profile.coins - cost,
-                              enginePowerLevel: lv + 1,
-                            });
-                            showTempMsg(`জাহাজের স্পিড Lv.${lv + 1}-এ উন্নীত!`);
-                          }}
-                          className="px-3.5 py-2 rounded-xl lobby-gold-btn text-slate-950 text-xs font-black disabled:opacity-55 cursor-pointer shrink-0 whitespace-nowrap"
-                        >
-                          {maxed ? 'সর্বোচ্চ ✓' : `🪙 ${cost}`}
-                        </button>
-                      </div>
-                    );
-                  })()}
-
-                  {/* Character Walk/Sprint Speed Upgrade */}
-                  {(() => {
-                    const lv = profile.charSpeedLevel;
-                    const maxed = lv >= 5;
-                    const cost = maxed ? 0 : CHAR_SPEED_UPGRADE_COSTS[lv - 1];
-                    const curPct = Math.round(getCharSpeedMultForLevel(lv) * 100);
-                    return (
-                      <div className="rounded-xl p-3 border border-cyan-400/35 bg-slate-900/70 flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-9 h-9 rounded-lg bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center shrink-0">
-                            <Footprints className="w-4 h-4 text-emerald-300" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="text-xs sm:text-sm font-black text-white">
-                              ক্যারেক্টার স্পিড (Lv.{lv}/5)
-                            </div>
-                            <div className="text-[11px] text-cyan-200/80">
-                              হাঁটা ও দৌড়ের গতি: {curPct}%
-                            </div>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={maxed}
-                          onClick={() => {
-                            if (maxed) return;
-                            if (profile.coins < cost) {
-                              showTempMsg(`আরও ${cost - profile.coins} কয়েন প্রয়োজন!`);
-                              return;
-                            }
-                            onUpdateProfile({
-                              ...profile,
-                              coins: profile.coins - cost,
-                              charSpeedLevel: lv + 1,
-                            });
-                            showTempMsg(`ক্যারেক্টার স্পিড Lv.${lv + 1}-এ উন্নীত!`);
-                          }}
-                          className="px-3.5 py-2 rounded-xl lobby-gold-btn text-slate-950 text-xs font-black disabled:opacity-55 cursor-pointer shrink-0 whitespace-nowrap"
-                        >
-                          {maxed ? 'সর্বোচ্চ ✓' : `🪙 ${cost}`}
-                        </button>
-                      </div>
-                    );
-                  })()}
+                  })}
 
                   <div className="rounded-xl p-3 border border-cyan-400/35 bg-slate-900/70 flex items-center justify-between gap-3">
                     <div>
@@ -1738,11 +1898,14 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                           showTempMsg('৳২,০০০ টাকা প্রয়োজন!');
                           return;
                         }
-                        onUpdateProfile({
-                          ...profile,
-                          taka: profile.taka - 2000,
-                          settings: { ...profile.settings, engineTuneBonus: true },
-                        });
+                        commitEconomy(
+                          {
+                            ...profile,
+                            taka: profile.taka - 2000,
+                            settings: { ...profile.settings, engineTuneBonus: true },
+                          },
+                          { takaDelta: -2000 }
+                        );
                         showTempMsg('টার্বো ইঞ্জিন সক্রিয় হয়েছে!');
                       }}
                       className="px-3.5 py-2 rounded-xl lobby-gold-btn text-slate-950 text-xs font-black disabled:opacity-60 cursor-pointer shrink-0 whitespace-nowrap"
@@ -1763,11 +1926,14 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                           showTempMsg('৫টি ডায়মন্ড প্রয়োজন!');
                           return;
                         }
-                        onUpdateProfile({
-                          ...profile,
-                          diamonds: profile.diamonds - 5,
-                          coins: profile.coins + 1000,
-                        });
+                        commitEconomy(
+                          {
+                            ...profile,
+                            diamonds: profile.diamonds - 5,
+                            coins: profile.coins + 1000,
+                          },
+                          { diamondsDelta: -5, coinsDelta: 1000 }
+                        );
                         showTempMsg('+১,০০০ কয়েন যুক্ত হয়েছে!');
                       }}
                       className="px-4 py-2 rounded-xl lobby-blue-btn text-white text-xs font-black cursor-pointer shrink-0 whitespace-nowrap"
@@ -2125,6 +2291,47 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                       ))}
                     </div>
                   </div>
+
+                  {/* Account Session, Admin Panel & Logout */}
+                  {(userEmail || onLogout) && (
+                    <div className="rounded-xl p-3.5 border border-amber-400/40 bg-slate-950/75 flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-xs font-black text-amber-300 flex items-center gap-1.5">
+                          <Mail className="w-3.5 h-3.5" />
+                          ক্লাউড অ্যাকাউন্ট ({authProviderLabel || 'Firebase'})
+                        </div>
+                        <div className="text-[11px] text-cyan-200 truncate">{userEmail || 'লগইন সক্রিয়'}</div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {isAdmin && onOpenAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setModal(null);
+                              onOpenAdmin();
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <ShieldAlert className="w-3.5 h-3.5" />
+                            অ্যাডমিন প্যানেল
+                          </button>
+                        )}
+                        {onLogout && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setModal(null);
+                              onLogout();
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-600 border border-rose-400/50 text-rose-100 text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <LogOut className="w-3.5 h-3.5" />
+                            লগআউট
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -2205,6 +2412,28 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                     </span>
                     <span className="text-emerald-300 font-bold">{draftCompany.trim() || 'বেঙ্গল শিপিং লাইন'}</span>
                   </div>
+
+                  {userEmail && (
+                    <div className="rounded-xl p-2.5 border border-cyan-400/30 bg-slate-950/70 flex items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Mail className="w-4 h-4 text-cyan-300 shrink-0" />
+                        <span className="text-cyan-100 truncate">{userEmail}</span>
+                      </div>
+                      {onLogout && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setModal(null);
+                            onLogout();
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-rose-600/85 hover:bg-rose-500 text-white text-[11px] font-black flex items-center gap-1 cursor-pointer shrink-0"
+                        >
+                          <LogOut className="w-3 h-3" />
+                          লগআউট
+                        </button>
+                      )}
+                    </div>
+                  )}
 
                   <button
                     type="button"

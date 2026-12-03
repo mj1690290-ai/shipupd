@@ -448,6 +448,46 @@ export class MaritimeAudio {
     }
   }
 
+  playVhfRadioChime(muted: boolean): void {
+    if (muted || !this.ctx || !this.masterGain) return;
+    this.unlock();
+    try {
+      const now = this.ctx.currentTime;
+      // Maritime VHF DSC/Channel 16 dual chirp + short squelch tail
+      [1820, 2240].forEach((freq, idx) => {
+        const st = now + idx * 0.085;
+        const osc = this.ctx!.createOscillator();
+        const g = this.ctx!.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, st);
+        g.gain.setValueAtTime(0.085, st);
+        g.gain.exponentialRampToValueAtTime(0.001, st + 0.09);
+        osc.connect(g);
+        g.connect(this.masterGain!);
+        osc.start(st);
+        osc.stop(st + 0.095);
+      });
+      if (this.noiseBuf) {
+        const sq = this.ctx.createBufferSource();
+        sq.buffer = this.noiseBuf;
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = 1650;
+        bp.Q.value = 1.4;
+        const sg = this.ctx.createGain();
+        sg.gain.setValueAtTime(0.06, now + 0.16);
+        sg.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+        sq.connect(bp);
+        bp.connect(sg);
+        sg.connect(this.masterGain);
+        sq.start(now + 0.16);
+        sq.stop(now + 0.36);
+      }
+    } catch {
+      // Ignore audio errors
+    }
+  }
+
   dispose(): void {
     if (this.ctx) {
       this.ctx.close().catch(() => {});
