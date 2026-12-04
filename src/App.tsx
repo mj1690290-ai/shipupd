@@ -101,6 +101,7 @@ const INITIAL_HUD: GameHUDState = {
   contextActionActive: false,
   canSprint: true,
   sprintActive: false,
+  sprintLocked: false,
   portsInfo: [],
   contextLost: false,
 };
@@ -174,9 +175,14 @@ export default function App() {
   const wheelDragPrevAngle = useRef<number | null>(null);
   const wheelPointerId = useRef<number | null>(null);
   const authUserRef = useRef<User | null>(null);
+  const profileRef = useRef<PlayerProfile>(profile);
   const remoteLoadedRef = useRef(false);
   const skipNextSyncRef = useRef(false);
   const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    profileRef.current = profile;
+  }, [profile]);
 
   const showAppToast = useCallback((msg: string) => {
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
@@ -198,6 +204,7 @@ export default function App() {
       authUserRef.current = user;
       if (!user) {
         remoteLoadedRef.current = false;
+        skipNextSyncRef.current = false;
         setAuthUser(null);
         setIsAdmin(false);
         setPaymentOpen(false);
@@ -222,15 +229,12 @@ export default function App() {
     if (!authUser) return;
     const unsub = subscribeUserProfile(authUser.uid, (data) => {
       if (!data) return;
-      setProfile((prev) => {
-        const { profile: merged, role } = mapFirestoreDocToProfile(data, prev);
-        if (role === 'admin' || isVerifiedAdminUser(authUser)) {
-          setIsAdmin(true);
-        }
-        skipNextSyncRef.current = true;
-        remoteLoadedRef.current = true;
-        return merged;
-      });
+      if (data.role === 'admin' || isVerifiedAdminUser(authUser)) {
+        setIsAdmin(true);
+      }
+      skipNextSyncRef.current = true;
+      remoteLoadedRef.current = true;
+      setProfile((prev) => mapFirestoreDocToProfile(data, prev).profile);
     });
     return () => unsub();
   }, [authUser]);
@@ -252,46 +256,48 @@ export default function App() {
           setHud(nextHud);
         },
         (ev: EarnEvent) => {
-          setProfile((prev) => {
-            const rewarded = applyXpAndRewards(prev, ev.taka, ev.coins, ev.diamonds, ev.xp);
-            const portsVisited =
-              ev.portId !== undefined && !prev.stats.portsVisited.includes(ev.portId)
-                ? [...prev.stats.portsVisited, ev.portId]
-                : prev.stats.portsVisited;
-            const nextMissions = {
-              ...prev.missions,
-              berthsCount: prev.missions.berthsCount + (ev.type === 'berth' ? 1 : 0),
-              nightDeliveries:
-                prev.missions.nightDeliveries + (ev.type === 'delivery' && ev.isNight ? 1 : 0),
-            };
-            const nextStats = {
-              deliveries: prev.stats.deliveries + (ev.type === 'delivery' ? 1 : 0),
-              loads: prev.stats.loads + (ev.type === 'load' ? 1 : 0),
-              distanceMeters: prev.stats.distanceMeters + (ev.distanceMeters || 0),
-              portsVisited,
-            };
-            const uid = authUserRef.current?.uid;
-            if (uid) {
-              skipNextSyncRef.current = true;
-              void applyProfileEconomyTransaction(uid, {
-                takaDelta: ev.taka,
-                coinsDelta: ev.coins,
-                diamondsDelta: ev.diamonds,
-                nextLevel: rewarded.level,
-                nextXp: rewarded.xp,
-                nextXpToNext: rewarded.xpToNext,
-                extraFields: {
-                  missions: nextMissions,
-                  stats: nextStats,
-                },
-              }).catch(() => {});
-            }
-            return {
-              ...rewarded,
-              missions: nextMissions,
-              stats: nextStats,
-            };
-          });
+          const prev = profileRef.current;
+          const rewarded = applyXpAndRewards(prev, ev.taka, ev.coins, ev.diamonds, ev.xp);
+          const portsVisited =
+            ev.portId !== undefined && !prev.stats.portsVisited.includes(ev.portId)
+              ? [...prev.stats.portsVisited, ev.portId]
+              : prev.stats.portsVisited;
+          const nextMissions = {
+            ...prev.missions,
+            berthsCount: prev.missions.berthsCount + (ev.type === 'berth' ? 1 : 0),
+            nightDeliveries:
+              prev.missions.nightDeliveries + (ev.type === 'delivery' && ev.isNight ? 1 : 0),
+          };
+          const nextStats = {
+            deliveries: prev.stats.deliveries + (ev.type === 'delivery' ? 1 : 0),
+            loads: prev.stats.loads + (ev.type === 'load' ? 1 : 0),
+            distanceMeters: prev.stats.distanceMeters + (ev.distanceMeters || 0),
+            portsVisited,
+          };
+          const nextProfile: PlayerProfile = {
+            ...rewarded,
+            missions: nextMissions,
+            stats: nextStats,
+          };
+          profileRef.current = nextProfile;
+          skipNextSyncRef.current = true;
+          setProfile(nextProfile);
+
+          const uid = authUserRef.current?.uid;
+          if (uid) {
+            void applyProfileEconomyTransaction(uid, {
+              takaDelta: ev.taka,
+              coinsDelta: ev.coins,
+              diamondsDelta: ev.diamonds,
+              nextLevel: rewarded.level,
+              nextXp: rewarded.xp,
+              nextXpToNext: rewarded.xpToNext,
+              extraFields: {
+                missions: nextMissions,
+                stats: nextStats,
+              },
+            }).catch(() => {});
+          }
         }
       );
       engineRef.current = engine;
@@ -466,18 +472,27 @@ export default function App() {
     const engine = engineRef.current;
     if (!box || !engine) return;
     const r = box.getBoundingClientRect();
-    const maxR = r.width * 0.36;
-    let dx = e.clientX - (r.left + r.width / 2);
-    let dy = e.clientY - (r.top + r.height / 2);
-    const d = Math.hypot(dx, dy);
-    if (d > maxR) {
-      dx = (dx / d) * maxR;
-      dy = (dy / d) * maxR;
+    const maxR = Math.max(18, r.width * 0.38);
+    const rawDx = e.clientX - (r.left + r.width / 2);
+    const rawDy = e.clientY - (r.top + r.height / 2);
+    const d = Math.hypot(rawDx, rawDy);
+    if (d < 1e-4) {
+      setJoyKnob({ x: 0, y: 0 });
+      engine.setJoystick(0, 0, false);
+      return;
     }
-    setJoyKnob({ x: dx, y: dy });
-    const nx = dx / maxR;
-    const ny = dy / maxR;
-    engine.setJoystick(Math.abs(nx) < 0.14 ? 0 : nx, Math.abs(ny) < 0.14 ? 0 : ny, d / maxR > 0.78);
+    const ux = rawDx / d;
+    const uy = rawDy / d;
+    const clampedD = Math.min(d, maxR);
+    setJoyKnob({ x: ux * clampedD, y: uy * clampedD });
+
+    const norm = Math.min(1, d / maxR);
+    if (norm < 0.08) {
+      engine.setJoystick(0, 0, false);
+      return;
+    }
+    const mag = Math.min(1, (norm - 0.08) / 0.67);
+    engine.setJoystick(ux * mag, uy * mag, norm >= 0.72);
   };
 
   const resetJoy = () => {
@@ -1039,38 +1054,87 @@ export default function App() {
               if (joyPointerId.current === e.pointerId) resetJoy();
             }}
             onPointerCancel={resetJoy}
-            className="fixed left-4 bottom-8 z-35 w-32 h-32 rounded-full hud-surface flex items-center justify-center touch-none"
+            aria-label="হাঁটার জয়স্টিক"
+            className="fixed left-3.5 bottom-6 z-35 w-24 h-24 sm:w-[104px] sm:h-[104px] rounded-full bg-slate-950/80 border-2 border-cyan-400/55 shadow-[0_8px_24px_rgba(0,0,0,0.6),inset_0_0_14px_rgba(56,189,248,0.16)] flex items-center justify-center touch-none select-none"
           >
+            {/* Inner guide ring + Sprint outer ring cue */}
+            <div className="absolute inset-2 rounded-full border border-cyan-300/20 pointer-events-none" />
+            <div className="absolute w-1.5 h-1.5 rounded-full bg-cyan-300/40 pointer-events-none" />
+
+            {/* Crisp directional chevrons */}
+            <span className="absolute top-1 left-1/2 -translate-x-1/2 text-[9px] leading-none font-black text-cyan-200/85 pointer-events-none">
+              ▲
+            </span>
+            <span className="absolute bottom-1 left-1/2 -translate-x-1/2 text-[9px] leading-none font-black text-cyan-200/85 pointer-events-none">
+              ▼
+            </span>
+            <span className="absolute left-1.5 top-1/2 -translate-y-1/2 text-[9px] leading-none font-black text-cyan-200/85 pointer-events-none">
+              ◄
+            </span>
+            <span className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[9px] leading-none font-black text-cyan-200/85 pointer-events-none">
+              ►
+            </span>
+
+            {/* Compact high-contrast thumb puck */}
             <div
-              className="w-12 h-12 rounded-full bg-gradient-to-b from-cyan-300 to-sky-600 border-2 border-white/80 shadow-lg pointer-events-none"
+              className={`w-9 h-9 rounded-full border-2 border-white shadow-[0_4px_12px_rgba(0,0,0,0.65)] pointer-events-none flex items-center justify-center ${
+                hud.sprintActive
+                  ? 'bg-gradient-to-b from-amber-300 to-amber-500'
+                  : 'bg-gradient-to-b from-cyan-300 to-sky-600'
+              }`}
               style={{ transform: `translate(${joyKnob.x}px, ${joyKnob.y}px)` }}
-            />
+            >
+              <div className="w-2.5 h-2.5 rounded-full bg-white/90" />
+            </div>
           </div>
 
-          <div className="fixed right-4 bottom-8 z-35 flex items-center gap-2.5">
+          <div className="fixed right-4 bottom-8 z-35 flex items-center gap-2.5 touch-none select-none">
             <button
               type="button"
-              onClick={() => engineRef.current?.toggleSprint()}
-              className={`w-13 h-13 rounded-full hud-surface text-xs font-bold flex flex-col items-center justify-center ${
-                hud.sprintActive ? 'border-emerald-400 text-emerald-300' : 'text-slate-200'
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                engineRef.current?.toggleSprint();
+              }}
+              aria-pressed={hud.sprintLocked}
+              className={`relative w-13 h-13 rounded-full hud-surface text-xs font-bold flex flex-col items-center justify-center touch-none select-none cursor-pointer active:scale-95 transition-transform ${
+                hud.sprintLocked
+                  ? 'border-2 border-emerald-400 bg-emerald-500/25 text-emerald-200 shadow-[0_0_16px_rgba(16,185,129,0.5)]'
+                  : hud.sprintActive
+                  ? 'border-amber-400 text-amber-300'
+                  : 'text-slate-200'
               }`}
             >
               <Footprints className="w-4 h-4" />
-              <span className="text-[10px]">দৌড়</span>
+              <span className="text-[10px] leading-tight">দৌড়</span>
+              {hud.sprintLocked && (
+                <span className="text-[7.5px] font-black leading-none text-emerald-300">ON</span>
+              )}
             </button>
             <button
               type="button"
-              onPointerDown={() => engineRef.current?.setJumpHeld(true)}
-              onPointerUp={() => engineRef.current?.setJumpHeld(false)}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                engineRef.current?.setJumpHeld(true);
+              }}
+              onPointerUp={(e) => {
+                e.stopPropagation();
+                engineRef.current?.setJumpHeld(false);
+              }}
               onPointerCancel={() => engineRef.current?.setJumpHeld(false)}
-              className="w-13 h-13 rounded-full hud-surface text-slate-100 text-xs font-bold flex items-center justify-center"
+              className="w-13 h-13 rounded-full hud-surface text-slate-100 text-xs font-bold flex items-center justify-center touch-none select-none cursor-pointer active:scale-95 transition-transform"
             >
               লাফ
             </button>
             <button
               type="button"
-              onClick={() => engineRef.current?.triggerKey('KeyE')}
-              className={`w-16 h-16 rounded-full text-xs font-bold flex flex-col items-center justify-center border-2 shadow-xl ${
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                engineRef.current?.triggerKey('KeyE');
+              }}
+              className={`w-16 h-16 rounded-full text-xs font-bold flex flex-col items-center justify-center border-2 shadow-xl touch-none select-none cursor-pointer active:scale-95 transition-transform ${
                 hud.contextActionActive
                   ? 'bg-emerald-500 border-emerald-200 text-slate-950'
                   : 'hud-surface text-cyan-200'
@@ -1255,9 +1319,13 @@ export default function App() {
           onOpenPayment={() => setPaymentOpen(true)}
           onOpenAdmin={() => setAdminOpen(true)}
           onLogout={() => {
-            void logoutUser().then(() => {
-              showAppToast('সফলভাবে লগআউট সম্পন্ন হয়েছে।');
-            });
+            void logoutUser()
+              .then(() => {
+                showAppToast('সফলভাবে লগআউট সম্পন্ন হয়েছে।');
+              })
+              .catch(() => {
+                showAppToast('লগআউট করতে সমস্যা হয়েছে। আবার চেষ্টা করুন।');
+              });
           }}
           onSelectCameraView={(view) => engineRef.current?.setLobbyCameraPreset(view)}
           onPreviewShip={(shipId) => setPreviewShipId(shipId)}

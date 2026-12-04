@@ -70,7 +70,7 @@ const HULL_PTS: [number, number][] = [
   [8, 34],
 ];
 
-const R = 0.26;
+const R = 0.20;
 const MAXV = 36;
 const HELM = { x: 0, z: 14.0, lv: 11.0 };
 const EP = { x: -4.6, z: 19, lv: 4 };
@@ -177,13 +177,17 @@ export class RiverShipGameEngine {
   private deliveredCount = 0;
   private targetPortId = 2;
   private spi = 0;
-  private graphicsQuality: 'high' | 'hd' | 'ultra90' = 'hd';
+  private graphicsQuality: 'high' | 'hd' | 'ultra90' = 'ultra90';
   private fpsTarget: 60 | 90 = 90;
   private msaaEnabled = true;
   private cameraSens = 1.0;
   private fppSens = 1.0;
   private msaaSens = 1.0;
   private lastRafMs = 0;
+  private isCoarsePointer =
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(pointer:coarse)').matches
+      : false;
 
   private p = { x: 0, y: 4, z: 31 };
   private jmp = { o: 0, v: 0 };
@@ -264,12 +268,12 @@ export class RiverShipGameEngine {
       antialias: !this.isSoftwareGl,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(Math.max(window.devicePixelRatio || 1, 1.5), 2.25));
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(Math.max(window.devicePixelRatio || 1, 2.0), 2.6));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.2;
+    this.renderer.toneMappingExposure = 1.24;
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.host.appendChild(this.renderer.domElement);
 
@@ -285,7 +289,7 @@ export class RiverShipGameEngine {
     const roomEnv = new RoomEnvironment();
     this.envMapRT = pmrem.fromScene(roomEnv, 0.04);
     this.scene.environment = this.envMapRT.texture;
-    (this.scene as THREE.Scene & { environmentIntensity?: number }).environmentIntensity = 0.72;
+    (this.scene as THREE.Scene & { environmentIntensity?: number }).environmentIntensity = 0.78;
     roomEnv.dispose();
     pmrem.dispose();
 
@@ -297,8 +301,8 @@ export class RiverShipGameEngine {
     this.sun.castShadow = !this.isSoftwareGl;
     this.sun.shadow.mapSize.set(2048, 2048);
     Object.assign(this.sun.shadow.camera, { left: -78, right: 78, top: 78, bottom: -78, near: 1, far: 280 });
-    this.sun.shadow.bias = -0.00035;
-    this.sun.shadow.normalBias = 0.024;
+    this.sun.shadow.bias = -0.00028;
+    this.sun.shadow.normalBias = 0.018;
     this.scene.add(this.sun, this.sun.target);
 
     this.tex = createProceduralTextures(this.maxAniso);
@@ -429,6 +433,11 @@ export class RiverShipGameEngine {
     this.lobbyFlagGroup.add(flagMesh);
     g.add(this.lobbyFlagGroup);
 
+    // Subtle warm studio key-fill light for the Lobby Captain hero
+    const lobbyHeroFill = new THREE.PointLight(0xfff1dc, 2.8, 12, 1.4);
+    lobbyHeroFill.position.set(42.0, 5.9, 23.4);
+    g.add(lobbyHeroFill);
+
     this.scene.add(g);
   }
 
@@ -446,18 +455,25 @@ export class RiverShipGameEngine {
     this.pShip.ship.rotation.set(0, this.psi, 0);
     this.pShip.gangwayPivot.rotation.z = 1.2;
 
-    // Position lifelike Captain hero standing proudly in foreground pier looking toward camera
+    // Position lifelike Captain hero standing naturally in foreground pier looking toward camera
     this.captain.playerModel.visible = true;
     this.captain.playerModel.position.set(40.3, 3.84, 21.6);
     this.captain.playerModel.rotation.set(0, -2.42, 0);
-    this.captain.legL.rotation.x = 0.04;
-    this.captain.legR.rotation.x = -0.04;
-    this.captain.armL.rotation.x = 0.05;
-    this.captain.armR.rotation.x = 0.05;
+    this.captain.torso.position.set(0, 0.90, 0);
+    this.captain.torso.rotation.set(0, 0.04, 0);
+    this.captain.head.rotation.set(-0.02, -0.08, 0);
+    this.captain.legL.rotation.set(0.06, 0, 0.02);
+    this.captain.legR.rotation.set(-0.05, 0, -0.02);
+    this.captain.kneeL.rotation.x = -0.08;
+    this.captain.kneeR.rotation.x = -0.04;
+    this.captain.armL.rotation.set(0.04, 0, 0.08);
+    this.captain.armR.rotation.set(-0.02, 0, -0.08);
+    this.captain.forearmL.rotation.x = 0.22;
+    this.captain.forearmR.rotation.x = 0.18;
 
     // Reset Lobby camera framing
     this.lobbyCamPreset = 'overview';
-    this.lobbyCamPos.set(43.8, 5.5, 25.4);
+    this.lobbyCamPos.set(43.4, 5.5, 25.0);
     this.lobbyCamTarget.set(27.5, 5.2, 2.0);
     this.camera.position.copy(this.lobbyCamPos);
     this.camera.lookAt(this.lobbyCamTarget);
@@ -509,26 +525,21 @@ export class RiverShipGameEngine {
   private applyRendererQuality(): void {
     if (this.isSoftwareGl) return;
     const nativeDpr = window.devicePixelRatio || 1;
-    const floor = this.graphicsQuality === 'ultra90' ? 1.75 : this.graphicsQuality === 'hd' ? 1.45 : 1.25;
-    const cap =
-      this.graphicsQuality === 'high'
-        ? 1.75
-        : this.graphicsQuality === 'hd'
-        ? this.msaaEnabled
-          ? 2.1
-          : 1.85
-        : this.msaaEnabled
-        ? 2.5
-        : 2.15;
+    // Always enforce crisp, pixel-free high-definition rendering across every preset
+    const floor = this.graphicsQuality === 'ultra90' ? 2.0 : 1.75;
+    const cap = this.graphicsQuality === 'ultra90' ? 2.6 : this.msaaEnabled ? 2.35 : 2.15;
     this.renderer.setPixelRatio(Math.min(Math.max(nativeDpr, floor), cap));
     this.renderer.toneMappingExposure =
-      this.graphicsQuality === 'ultra90' ? 1.25 : this.graphicsQuality === 'hd' ? 1.22 : 1.18;
+      this.graphicsQuality === 'ultra90' ? 1.25 : this.graphicsQuality === 'hd' ? 1.23 : 1.21;
     (this.scene as THREE.Scene & { environmentIntensity?: number }).environmentIntensity =
-      this.graphicsQuality === 'ultra90' ? 0.78 : this.graphicsQuality === 'hd' ? 0.7 : 0.64;
+      this.graphicsQuality === 'ultra90' ? 0.78 : this.graphicsQuality === 'hd' ? 0.74 : 0.7;
   }
 
   private onResize = () => {
     if (this.disposed) return;
+    if (typeof window.matchMedia === 'function') {
+      this.isCoarsePointer = window.matchMedia('(pointer:coarse)').matches;
+    }
     this.applyRendererQuality();
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.camera.aspect = window.innerWidth / window.innerHeight;
@@ -563,8 +574,7 @@ export class RiverShipGameEngine {
   }
 
   private onMouseMove = (e: MouseEvent) => {
-    const coarse = window.matchMedia('(pointer:coarse)').matches;
-    if (!this.running || coarse || this.mapOpen) return;
+    if (!this.running || this.isCoarsePointer || this.mapOpen) return;
     const sens = this.getSensMultiplier();
     if (document.pointerLockElement === this.renderer.domElement) {
       this.look(e.movementX * 0.0032 * sens, e.movementY * 0.0032 * sens);
@@ -587,8 +597,7 @@ export class RiverShipGameEngine {
 
   private onMouseDown = (e: MouseEvent) => {
     this.audio.unlock();
-    const coarse = window.matchMedia('(pointer:coarse)').matches;
-    if (!this.running || coarse || this.mapOpen) return;
+    if (!this.running || this.isCoarsePointer || this.mapOpen) return;
     if (document.pointerLockElement === this.renderer.domElement) this.pick(0, 0);
     else {
       this.tryPointerLock();
@@ -1412,8 +1421,11 @@ export class RiverShipGameEngine {
         this.scene.add(this.camera);
         this.camera.scale.setScalar(1);
       }
+      if (this.camMode === 2) {
+        this.fromHelm = false;
+        this.setCamMode(0);
+      }
       this.helm = false;
-      if (this.camMode === 2) this.setCamMode(0);
       this.p.x = pt.side * 46;
       this.p.z = pt.z + (pt.side > 0 ? 8.4 : -8.4);
       this.p.y = 3.82;
@@ -1424,7 +1436,10 @@ export class RiverShipGameEngine {
         this.pShip.ship.add(this.camera);
         this.camera.scale.setScalar(1 / this.shipScale);
       }
-      if (this.camMode === 2) this.setCamMode(0);
+      if (this.camMode === 2) {
+        this.fromHelm = false;
+        this.setCamMode(0);
+      }
       this.helm = false;
       if (s[0].includes('কন্টেইনারের উপর')) {
         const sl =
@@ -1601,9 +1616,11 @@ export class RiverShipGameEngine {
   }
 
   public setJoystick(jx: number, jy: number, autoSprint: boolean): void {
+    const prevAuto = this.tm.autoSprint;
     this.tm.jx = jx;
     this.tm.jy = jy;
     this.tm.autoSprint = autoSprint;
+    if (prevAuto !== autoSprint) this.pushHudState();
   }
 
   public toggleSprint(): void {
@@ -1849,16 +1866,16 @@ export class RiverShipGameEngine {
       if (!onExtStair && !onLanding) return true;
       if (onExtStair) {
         const sy2 = 4.0 + Math.max(0, Math.min(1, (x + 4.3) / 8.8)) * 10.8;
-        if (sy2 - this.p.y > 1.25) return true;
+        if (sy2 - this.p.y > 1.55) return true;
       }
     }
     if (this.p.y < 6.8 && x >= 3.05 && x <= 5.4 && z >= 14.9 && z <= 25.3) {
       const s1 = 4.0 + Math.max(0, Math.min(1, (25.0 - z) / 9.6)) * 3.5;
-      if (s1 - this.p.y > 1.25) return true;
+      if (s1 - this.p.y > 1.55) return true;
     }
     if (this.p.y >= 6.6 && this.p.y < 10.4 && x >= 0.72 && x <= 3.02 && z >= 15.2 && z <= 25.4) {
       const s2 = 7.5 + Math.max(0, Math.min(1, (z - 15.5) / 9.5)) * 3.5;
-      if (s2 - this.p.y > 1.25) return true;
+      if (s2 - this.p.y > 1.55) return true;
     }
 
     const maxW =
@@ -1966,7 +1983,7 @@ export class RiverShipGameEngine {
 
   private resolveUnstick(blockedFn: (x: number, z: number) => boolean): void {
     if (!blockedFn(this.p.x, this.p.z)) return;
-    for (const rad of [0.06, 0.14, 0.24, 0.36]) {
+    for (const rad of [0.05, 0.12, 0.22, 0.34, 0.5]) {
       for (let k = 0; k < 8; k++) {
         const ang = (k * Math.PI) / 4;
         const nx = this.p.x + Math.cos(ang) * rad;
@@ -1987,13 +2004,41 @@ export class RiverShipGameEngine {
     else this.resolveUnstick(portBlocked);
 
     const dist = Math.hypot(vx, vz);
-    const steps = Math.max(1, Math.ceil(dist / 0.1));
+    const steps = Math.max(1, Math.ceil(dist / 0.08));
     const sx = vx / steps;
     const sz = vz / steps;
     for (let i = 0; i < steps; i++) {
       if (!this.onPort) {
-        if (!this.blockedShip(this.p.x + sx, this.p.z)) this.p.x += sx;
-        if (!this.blockedShip(this.p.x, this.p.z + sz)) this.p.z += sz;
+        let moved = false;
+        if (!this.blockedShip(this.p.x + sx, this.p.z)) {
+          this.p.x += sx;
+          moved = true;
+        }
+        if (!this.blockedShip(this.p.x, this.p.z + sz)) {
+          this.p.z += sz;
+          moved = true;
+        }
+        // Smooth corner/doorway slide if caught slightly off-center against an obstacle
+        if (!moved) {
+          const slide = Math.hypot(sx, sz) * 0.72;
+          if (Math.abs(sz) >= Math.abs(sx)) {
+            if (!this.blockedShip(this.p.x + slide, this.p.z + sz * 0.5)) {
+              this.p.x += slide;
+              this.p.z += sz * 0.5;
+            } else if (!this.blockedShip(this.p.x - slide, this.p.z + sz * 0.5)) {
+              this.p.x -= slide;
+              this.p.z += sz * 0.5;
+            }
+          } else {
+            if (!this.blockedShip(this.p.x + sx * 0.5, this.p.z + slide)) {
+              this.p.x += sx * 0.5;
+              this.p.z += slide;
+            } else if (!this.blockedShip(this.p.x + sx * 0.5, this.p.z - slide)) {
+              this.p.x += sx * 0.5;
+              this.p.z -= slide;
+            }
+          }
+        }
         if (this.gangwayDown && this.p.x > 12.5 && this.p.z > 7.4 && this.p.z < 9.4) {
           const wp = this.pShip.ship.localToWorld(this.tmp.set(this.p.x, this.p.y, this.p.z));
           this.onPort = true;
@@ -2224,6 +2269,7 @@ export class RiverShipGameEngine {
       contextActionActive: !!ctx,
       canSprint: !this.helm,
       sprintActive: this.tm.sprintToggle || this.tm.autoSprint,
+      sprintLocked: this.tm.sprintToggle,
       vhfMessage: this.vhfMsgTimer > 0 ? this.vhfMessage : '',
       portsInfo,
       contextLost: this.contextLost,
@@ -2253,7 +2299,8 @@ export class RiverShipGameEngine {
 
   private tick = (nowMs = performance.now()): void => {
     if (this.disposed) return;
-    if (!this.isSoftwareGl && this.fpsTarget === 60 && nowMs - this.lastRafMs < 14.8) {
+    // Never drop frames on 60Hz displays; only cap >90Hz displays when user selects 60 FPS
+    if (!this.isSoftwareGl && this.fpsTarget === 60 && nowMs - this.lastRafMs < 11.2) {
       this.frameId = requestAnimationFrame(this.tick);
       return;
     }
@@ -2363,9 +2410,20 @@ export class RiverShipGameEngine {
       this.pShip.sternWakeUniforms.uSpeed.value = 0;
       this.pShip.propFoam.visible = false;
 
-      // Subtle hero breathing & idle sway on Lobby Captain
-      this.captain.armL.rotation.x = 0.04 + Math.sin(this.T * 1.5) * 0.015;
-      this.captain.armR.rotation.x = 0.04 - Math.sin(this.T * 1.5) * 0.015;
+      // Lifelike hero breathing, subtle shoulder/elbow relaxation, head gaze & realistic eye blinking
+      const breath = Math.sin(this.T * 1.65);
+      this.captain.torso.position.y = 0.90 + breath * 0.004;
+      this.captain.torso.rotation.x = breath * 0.014;
+      this.captain.armL.rotation.x = 0.04 + breath * 0.018;
+      this.captain.armR.rotation.x = -0.02 - breath * 0.018;
+      this.captain.forearmL.rotation.x = 0.22 + Math.sin(this.T * 1.1) * 0.025;
+      this.captain.forearmR.rotation.x = 0.18 - Math.sin(this.T * 1.1) * 0.025;
+      this.captain.head.rotation.y = -0.08 + Math.sin(this.T * 0.55) * 0.08;
+      this.captain.head.rotation.x = -0.02 + Math.sin(this.T * 0.85) * 0.025;
+      const blinkCycle = this.T % 4.2;
+      const blinkClosed = blinkCycle > 4.02 ? Math.sin(((blinkCycle - 4.02) / 0.18) * Math.PI) : 0;
+      this.captain.eyelidL.rotation.x = -blinkClosed * 0.85;
+      this.captain.eyelidR.rotation.x = -blinkClosed * 0.85;
 
       // Wave both ship flag & pier Bangladesh flag
       this.pShip.flagGroup.rotation.y = -0.35 + 0.14 * Math.sin(this.T * 1.3);
@@ -2400,7 +2458,7 @@ export class RiverShipGameEngine {
         ly,
         -45.0 - lx * sinH + lz * cosH,
       ];
-      let goalCam: [number, number, number] = [43.8, 5.5, 25.4];
+      let goalCam: [number, number, number] = [43.4, 5.5, 25.0];
       let goalTgt: [number, number, number] = [27.5, 5.2, 2.0];
       if (this.lobbyCamPreset === 'front') {
         goalCam = shipWorldPt(28 * sc, 17.5 * sc, -66 * sc);
@@ -2523,8 +2581,9 @@ export class RiverShipGameEngine {
     this.updateCraneJob(dt);
 
     if (this.edgeTurn && !this.helm) this.yawT += this.edgeTurn * dt;
-    this.yaw += (this.yawT - this.yaw) * Math.min(1, dt * 22);
-    this.pitch += (this.pitchT - this.pitch) * Math.min(1, dt * 22);
+    const lookK = 1 - Math.exp(-26 * dt);
+    this.yaw += (this.yawT - this.yaw) * lookK;
+    this.pitch += (this.pitchT - this.pitch) * lookK;
     if (!this.helm) {
       this.yawT += ((this.keys.ArrowLeft ? 1 : 0) - (this.keys.ArrowRight ? 1 : 0)) * 2.2 * dt;
       this.pitchT = Math.max(-1.46, Math.min(1.46, this.pitchT + ((this.keys.ArrowUp ? 1 : 0) - (this.keys.ArrowDown ? 1 : 0)) * 1.6 * dt));
@@ -2650,6 +2709,34 @@ export class RiverShipGameEngine {
     }
     this.prevPsi = this.psi;
 
+    if (this.pendingGearTimer > 0) {
+      this.pendingGearTimer -= dt;
+      if (this.pendingGearTimer <= 0) {
+        this.pendingGearTimer = 0;
+        if (this.engineGear !== this.targetGear) {
+          this.engineGear = this.targetGear;
+          this.audio.playGearSwitchClick(this.muted, this.engOrderDir > 0);
+        }
+      }
+    }
+    if (this.engOrderTimer > 0) {
+      this.engOrderTimer = Math.max(0, this.engOrderTimer - dt);
+    }
+    if (this.keys.KeyH) {
+      this.hornAnimTimer = Math.max(this.hornAnimTimer, 0.2);
+    } else if (this.hornAnimTimer > 0) {
+      this.hornAnimTimer = Math.max(0, this.hornAnimTimer - dt);
+    }
+    if (this.throttleAnimTimer > 0) {
+      this.throttleAnimTimer = Math.max(0, this.throttleAnimTimer - dt);
+    }
+    if (this.vhfTimer > 0) {
+      this.vhfTimer = Math.max(0, this.vhfTimer - dt);
+    }
+    if (this.vhfMsgTimer > 0) {
+      this.vhfMsgTimer = Math.max(0, this.vhfMsgTimer - dt);
+    }
+
     let lateralWash = 0;
     if (this.autoDocking) {
       const pt = this.autoDocking.port;
@@ -2714,34 +2801,6 @@ export class RiverShipGameEngine {
         }
       }
     } else {
-      if (this.pendingGearTimer > 0) {
-        this.pendingGearTimer -= dt;
-        if (this.pendingGearTimer <= 0) {
-          this.pendingGearTimer = 0;
-          if (this.engineGear !== this.targetGear) {
-            this.engineGear = this.targetGear;
-            this.audio.playGearSwitchClick(this.muted, this.engOrderDir > 0);
-          }
-        }
-      }
-      if (this.engOrderTimer > 0) {
-        this.engOrderTimer = Math.max(0, this.engOrderTimer - dt);
-      }
-      if (this.keys.KeyH) {
-        this.hornAnimTimer = Math.max(this.hornAnimTimer, 0.2);
-      } else if (this.hornAnimTimer > 0) {
-        this.hornAnimTimer = Math.max(0, this.hornAnimTimer - dt);
-      }
-      if (this.throttleAnimTimer > 0) {
-        this.throttleAnimTimer = Math.max(0, this.throttleAnimTimer - dt);
-      }
-      if (this.vhfTimer > 0) {
-        this.vhfTimer = Math.max(0, this.vhfTimer - dt);
-      }
-      if (this.vhfMsgTimer > 0) {
-        this.vhfMsgTimer = Math.max(0, this.vhfMsgTimer - dt);
-      }
-
       if (this.apOn && this.engineGear < 3) {
         this.engineGear = 3;
         this.targetGear = 3;
@@ -2890,25 +2949,36 @@ export class RiverShipGameEngine {
     }
 
     let isWalking = false;
+    let isSprinting = false;
+    let moveMag = 0;
     if (!this.helm) {
-      const sp2 = (this.keys.ShiftLeft || this.tm.autoSprint || this.tm.sprintToggle ? 7.2 : 4.1) * this.charSpeedMult;
-      let mx = (this.keys.KeyD ? 1 : 0) - (this.keys.KeyA ? 1 : 0) + this.tm.jx;
-      let mz = (this.keys.KeyS ? 1 : 0) - (this.keys.KeyW ? 1 : 0) + this.tm.jy;
-      if (mx || mz) {
+      isSprinting = Boolean(this.keys.ShiftLeft || this.keys.ShiftRight || this.tm.autoSprint || this.tm.sprintToggle);
+      const sp2 = (isSprinting ? 8.8 : 4.3) * this.charSpeedMult;
+      const kx = (this.keys.KeyD ? 1 : 0) - (this.keys.KeyA ? 1 : 0);
+      const kz = (this.keys.KeyS ? 1 : 0) - (this.keys.KeyW ? 1 : 0);
+      let mx = kx + this.tm.jx;
+      let mz = kz + this.tm.jy;
+      const l = Math.hypot(mx, mz);
+      if (l > 0.01) {
         if (this.sitting) {
           this.sitting = false;
         }
         isWalking = true;
-        const l = Math.hypot(mx, mz);
-        mx /= l;
-        mz /= l;
+        // Preserve fine analog joystick intensity while clamping max magnitude <= 1.0
+        if (l > 1) {
+          mx /= l;
+          mz /= l;
+        }
+        moveMag = Math.min(1, l);
         const c = Math.cos(this.yaw);
         const s = Math.sin(this.yaw);
         this.movePlayer((mx * c + mz * s) * sp2 * dt, (-mx * s + mz * c) * sp2 * dt);
       }
     }
-    const gy = this.onPort ? this.groundPortY(this.p.x, this.p.z) : this.groundShipY(this.p.x, this.p.z, this.p.y);
-    this.p.y += (gy - this.p.y) * Math.min(1, dt * 22);
+    if (!this.sitting) {
+      const gy = this.onPort ? this.groundPortY(this.p.x, this.p.z) : this.groundShipY(this.p.x, this.p.z, this.p.y);
+      this.p.y += (gy - this.p.y) * (1 - Math.exp(-24 * dt));
+    }
     this.pShip.ship.updateMatrix();
     this.pShip.ship.matrixWorld.copy(this.pShip.ship.matrix);
 
@@ -2921,19 +2991,45 @@ export class RiverShipGameEngine {
       this.captain.playerModel.rotation.set(0, this.psi + this.yaw, 0);
     }
     if (this.sitting) {
-      this.captain.legL.rotation.x = 1.35;
-      this.captain.legR.rotation.x = 1.35;
-      this.captain.armL.rotation.x = 0.42;
-      this.captain.armR.rotation.x = 0.42;
+      this.captain.torso.position.y = 0.88;
+      this.captain.torso.rotation.x = 0.04;
+      this.captain.head.rotation.set(0, 0, 0);
+      this.captain.legL.rotation.set(1.35, 0, 0);
+      this.captain.legR.rotation.set(1.35, 0, 0);
+      this.captain.kneeL.rotation.x = -1.25;
+      this.captain.kneeR.rotation.x = -1.25;
+      this.captain.armL.rotation.set(0.35, 0, 0.08);
+      this.captain.armR.rotation.set(0.35, 0, -0.08);
+      this.captain.forearmL.rotation.x = 0.32;
+      this.captain.forearmR.rotation.x = 0.32;
     } else if (isWalking) {
-      this.walkAnim += dt * 10 * this.charSpeedMult;
-      this.captain.legL.rotation.x = Math.sin(this.walkAnim) * 0.52;
-      this.captain.legR.rotation.x = -Math.sin(this.walkAnim) * 0.52;
-      this.captain.armL.rotation.x = -Math.sin(this.walkAnim) * 0.4 + 0.14;
-      this.captain.armR.rotation.x = Math.sin(this.walkAnim) * 0.4 + 0.14;
+      const cadence = (isSprinting ? 14.5 : 9.8) * this.charSpeedMult * Math.max(0.45, moveMag);
+      this.walkAnim += dt * cadence;
+      const strideAmp = (isSprinting ? 0.68 : 0.48) * Math.max(0.4, moveMag);
+      const sw = Math.sin(this.walkAnim);
+      this.captain.torso.position.y = 0.90 + Math.abs(Math.cos(this.walkAnim)) * (isSprinting ? 0.036 : 0.018);
+      this.captain.torso.rotation.x = isSprinting ? -0.14 : -0.04;
+      this.captain.head.rotation.set(isSprinting ? 0.08 : 0.02, 0, 0);
+      this.captain.legL.rotation.set(sw * strideAmp, 0, 0);
+      this.captain.legR.rotation.set(-sw * strideAmp, 0, 0);
+      this.captain.kneeL.rotation.x = -Math.max(0.05, -sw * (isSprinting ? 0.85 : 0.45) + 0.16);
+      this.captain.kneeR.rotation.x = -Math.max(0.05, sw * (isSprinting ? 0.85 : 0.45) + 0.16);
+      this.captain.armL.rotation.set(-sw * strideAmp * 0.82, 0, 0.06);
+      this.captain.armR.rotation.set(sw * strideAmp * 0.82, 0, -0.06);
+      this.captain.forearmL.rotation.x = isSprinting ? 0.82 : 0.28;
+      this.captain.forearmR.rotation.x = isSprinting ? 0.82 : 0.28;
     } else {
-      this.captain.legL.rotation.x = this.captain.legR.rotation.x = 0;
-      this.captain.armL.rotation.x = this.captain.armR.rotation.x = 0.08;
+      this.captain.torso.position.y = 0.90;
+      this.captain.torso.rotation.x = 0;
+      this.captain.head.rotation.set(0, 0, 0);
+      this.captain.legL.rotation.set(0, 0, 0);
+      this.captain.legR.rotation.set(0, 0, 0);
+      this.captain.kneeL.rotation.x = 0;
+      this.captain.kneeR.rotation.x = 0;
+      this.captain.armL.rotation.set(0.04, 0, 0.06);
+      this.captain.armR.rotation.set(0.04, 0, -0.06);
+      this.captain.forearmL.rotation.x = 0.18;
+      this.captain.forearmR.rotation.x = 0.18;
     }
 
     const targetFov = this.binocularOn && this.camMode !== 2 && !this.mapOpen ? 27 : 58;
@@ -3036,6 +3132,13 @@ export class RiverShipGameEngine {
     this.pShip.propeller.rotation.z += dt * (4 + this.rpm * 40) * Math.sign(this.thr || 1);
     this.pShip.radarG.rotation.y += dt * 2.6;
     this.pShip.helmOfficer.root.visible = !this.helm;
+    const spdAbs = Math.abs(this.speedObj.speed);
+    const bridgeControlActive =
+      !this.anchored ||
+      this.apOn ||
+      !!this.autoDocking ||
+      Math.abs(this.rud) > 0.04 ||
+      Math.abs(this.thr) > 0.03;
     animateCrewActors(
       this.pShip.crewActors,
       this.T,
@@ -3047,10 +3150,10 @@ export class RiverShipGameEngine {
       this.engOrderDir,
       this.hornAnimTimer,
       this.throttleAnimTimer,
-      this.vhfTimer
+      this.vhfTimer,
+      spdAbs,
+      bridgeControlActive
     );
-
-    const spdAbs = Math.abs(this.speedObj.speed);
     const revFactor = this.speedObj.speed < -0.2 || (this.engineOn && this.thr < -0.04) ? 1 : 0;
     const wakeSpdNorm = Math.min(
       1,

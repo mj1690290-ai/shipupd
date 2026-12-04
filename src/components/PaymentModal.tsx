@@ -277,7 +277,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
               {/* Payment Method Cards: bKash & Nagad */}
               <div>
                 <div className="text-xs font-black text-cyan-200 mb-2">পেমেন্ট মাধ্যম নির্বাচন করুন</div>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <button
                     type="button"
                     onClick={() => setMethod('bkash')}
@@ -288,9 +288,12 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                     }`}
                   >
                     <BkashLogo className="w-11 h-11 shrink-0" />
-                    <div className="text-left">
+                    <div className="text-left min-w-0">
                       <div className="text-sm font-black text-white">bKash (বিকাশ)</div>
-                      <div className="text-[10px] text-pink-200 font-bold">Send Money</div>
+                      <div className="text-[11px] text-pink-200 font-mono font-bold truncate">
+                        {paymentConfig.bkashNumber}
+                      </div>
+                      <div className="text-[10px] text-pink-300/85 font-semibold">Personal • Send Money</div>
                     </div>
                   </button>
 
@@ -304,9 +307,12 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                     }`}
                   >
                     <NagadLogo className="w-11 h-11 shrink-0" />
-                    <div className="text-left">
+                    <div className="text-left min-w-0">
                       <div className="text-sm font-black text-white">Nagad (নগদ)</div>
-                      <div className="text-[10px] text-orange-200 font-bold">Send Money</div>
+                      <div className="text-[11px] text-orange-200 font-mono font-bold truncate">
+                        {paymentConfig.nagadNumber}
+                      </div>
+                      <div className="text-[10px] text-orange-300/85 font-semibold">Personal • Send Money</div>
                     </div>
                   </button>
                 </div>
@@ -314,36 +320,49 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
 
               {/* Number Copy & Send Money Box */}
               <div
-                className={`rounded-xl border-2 p-4 space-y-2.5 ${
+                className={`rounded-xl border-2 p-4 space-y-3 ${
                   method === 'bkash'
-                    ? 'border-[#E2136E]/70 bg-[#1d0c19]'
-                    : 'border-[#F7941D]/70 bg-[#1f120b]'
+                    ? 'border-[#E2136E]/75 bg-gradient-to-br from-[#230b1a] to-[#160914]'
+                    : 'border-[#F7941D]/75 bg-gradient-to-br from-[#261409] to-[#180d07]'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <div className="text-[11px] font-black uppercase tracking-wider text-amber-300">
-                      {method === 'bkash' ? 'বিকাশ Send Money নাম্বার' : 'নগদ Send Money নাম্বার'} ({activeType})
-                    </div>
-                    <div className="text-2xl font-black tracking-wider text-white font-mono mt-0.5">
-                      {activeNumber}
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-3 min-w-0">
+                    {method === 'bkash' ? (
+                      <BkashLogo className="w-10 h-10 shrink-0 rounded-xl" />
+                    ) : (
+                      <NagadLogo className="w-10 h-10 shrink-0 rounded-xl" />
+                    )}
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-black uppercase tracking-wider text-amber-300">
+                        অফিসিয়াল {method === 'bkash' ? 'বিকাশ' : 'নগদ'} নাম্বার ({activeType})
+                      </div>
+                      <div className="text-2xl font-black tracking-wider text-white font-mono mt-0.5 select-all">
+                        {activeNumber}
+                      </div>
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={handleCopyNumber}
-                    className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs flex items-center gap-1.5 cursor-pointer shrink-0"
+                    className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs flex items-center gap-1.5 cursor-pointer shrink-0 shadow-md"
                   >
                     {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                     {copied ? 'কপি হয়েছে' : 'নাম্বার কপি'}
                   </button>
                 </div>
+                <div className="flex flex-wrap gap-1.5 text-[10px] font-bold">
+                  <span className="px-2 py-0.5 rounded bg-slate-900/80 border border-slate-700 text-cyan-200">
+                    ১. নাম্বার কপি করুন
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-slate-900/80 border border-slate-700 text-amber-200">
+                    ২. ৳{selectedPkg.priceTaka} Send Money করুন
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-slate-900/80 border border-slate-700 text-emerald-300">
+                    ৩. নিচে TrxID জমা দিন
+                  </span>
+                </div>
                 <p className="text-xs text-slate-200 leading-relaxed">{paymentConfig.instructionsBn}</p>
-                {!paymentConfig.configured && (
-                  <p className="text-[11px] text-amber-300 font-bold">
-                    টিপস: অ্যাডমিন প্যানেল থেকে আসল বিকাশ/নগদ নাম্বার আপডেট করা যাবে।
-                  </p>
-                )}
               </div>
 
               {submitSuccess ? (

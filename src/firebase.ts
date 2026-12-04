@@ -16,7 +16,6 @@ import {
   collection,
   doc,
   getDoc,
-  getDocFromServer,
   getFirestore,
   increment,
   limit,
@@ -114,16 +113,10 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
   throw new Error(JSON.stringify(errInfo));
 }
 
-async function testConnection(): Promise<void> {
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
-    }
-  }
+function logFirestoreListenerError(error: unknown, operationType: OperationType, path: string | null): void {
+  const message = error instanceof Error ? error.message : String(error);
+  console.warn(`Firestore listener warning [${operationType} ${path ?? ''}]:`, message);
 }
-void testConnection();
 
 export interface PaymentConfigDoc {
   bkashNumber: string;
@@ -135,13 +128,13 @@ export interface PaymentConfigDoc {
 }
 
 export const DEFAULT_PAYMENT_CONFIG: PaymentConfigDoc = {
-  bkashNumber: '01700000000',
-  nagadNumber: '01800000000',
+  bkashNumber: '01931269336',
+  nagadNumber: '01931269336',
   bkashType: 'Personal (Send Money)',
   nagadType: 'Personal (Send Money)',
   instructionsBn:
     'উপরের নাম্বারে Send Money করে আপনার সেন্ডার নাম্বার ও Transaction ID (TrxID) নিচে জমা দিন। অ্যাডমিন যাচাই করে কয়েন যোগ করবেন।',
-  configured: false,
+  configured: true,
 };
 
 export interface CoinPurchaseRequestDoc {
@@ -164,8 +157,8 @@ export interface CoinPurchaseRequestDoc {
 }
 
 function trimStr(v: unknown, max: number, fallback = ''): string {
-  const s = typeof v === 'string' ? v.trim() : fallback;
-  return s.slice(0, max);
+  const s = typeof v === 'string' ? v.trim() : '';
+  return (s.length > 0 ? s : fallback.trim()).slice(0, max);
 }
 
 function clampInt(v: unknown, min: number, max: number, fallback: number): number {
@@ -425,10 +418,28 @@ export function mapFirestoreDocToProfile(data: Record<string, unknown>, baseFall
         ? data.socialRewards
         : {}) as Partial<PlayerProfile['socialRewards']>),
     },
-    settings: {
-      ...def.settings,
-      ...((data.settings && typeof data.settings === 'object' ? data.settings : {}) as Partial<PlayerProfile['settings']>),
-    },
+    settings: (() => {
+      const raw = (data.settings && typeof data.settings === 'object' ? data.settings : {}) as Partial<
+        PlayerProfile['settings']
+      >;
+      const gq =
+        raw.graphicsQuality === 'high' || raw.graphicsQuality === 'hd' || raw.graphicsQuality === 'ultra90'
+          ? raw.graphicsQuality
+          : def.settings.graphicsQuality;
+      return {
+        ...def.settings,
+        soundEnabled: typeof raw.soundEnabled === 'boolean' ? raw.soundEnabled : def.settings.soundEnabled,
+        dayMode: clampInt(raw.dayMode, 0, 2, def.settings.dayMode) as 0 | 1 | 2,
+        seaLevel: clampNum(raw.seaLevel, 0.2, 2.5, def.settings.seaLevel),
+        engineTuneBonus: typeof raw.engineTuneBonus === 'boolean' ? raw.engineTuneBonus : def.settings.engineTuneBonus,
+        graphicsQuality: gq,
+        fpsTarget: raw.fpsTarget === 60 ? (60 as const) : (90 as const),
+        msaaEnabled: typeof raw.msaaEnabled === 'boolean' ? raw.msaaEnabled : def.settings.msaaEnabled,
+        cameraSens: clampNum(raw.cameraSens, 0.2, 3.0, def.settings.cameraSens),
+        fppSens: clampNum(raw.fppSens, 0.2, 3.0, def.settings.fppSens),
+        msaaSens: clampNum(raw.msaaSens, 0.2, 3.0, def.settings.msaaSens),
+      };
+    })(),
   };
   return { profile: merged, role: typeof data.role === 'string' ? data.role : 'player' };
 }
@@ -443,7 +454,7 @@ export function subscribeUserProfile(
     (snap) => {
       onData(snap.exists() ? (snap.data() as Record<string, unknown>) : null);
     },
-    (error) => handleFirestoreError(error, OperationType.GET, path)
+    (error) => logFirestoreListenerError(error, OperationType.GET, path)
   );
 }
 
@@ -578,16 +589,29 @@ export function subscribePaymentConfig(onConfig: (cfg: PaymentConfigDoc) => void
         return;
       }
       const d = snap.data();
+      const rawBkash = trimStr(d.bkashNumber, 24, DEFAULT_PAYMENT_CONFIG.bkashNumber);
+      const rawNagad = trimStr(d.nagadNumber, 24, DEFAULT_PAYMENT_CONFIG.nagadNumber);
+      const bkashNumber =
+        rawBkash === '01700000000' || rawBkash === '01800000000'
+          ? DEFAULT_PAYMENT_CONFIG.bkashNumber
+          : rawBkash;
+      const nagadNumber =
+        rawNagad === '01700000000' || rawNagad === '01800000000'
+          ? DEFAULT_PAYMENT_CONFIG.nagadNumber
+          : rawNagad;
       onConfig({
-        bkashNumber: trimStr(d.bkashNumber, 24, DEFAULT_PAYMENT_CONFIG.bkashNumber),
-        nagadNumber: trimStr(d.nagadNumber, 24, DEFAULT_PAYMENT_CONFIG.nagadNumber),
+        bkashNumber,
+        nagadNumber,
         bkashType: trimStr(d.bkashType, 40, DEFAULT_PAYMENT_CONFIG.bkashType),
         nagadType: trimStr(d.nagadType, 40, DEFAULT_PAYMENT_CONFIG.nagadType),
         instructionsBn: trimStr(d.instructionsBn, 300, DEFAULT_PAYMENT_CONFIG.instructionsBn),
         configured: true,
       });
     },
-    (err) => handleFirestoreError(err, OperationType.GET, path)
+    (err) => {
+      logFirestoreListenerError(err, OperationType.GET, path);
+      onConfig(DEFAULT_PAYMENT_CONFIG);
+    }
   );
 }
 
@@ -623,6 +647,9 @@ export async function createCoinRequest(input: {
   const path = `coinRequests/${reqId}`;
   const cleanTrx = trimStr(input.trxId, 40).replace(/[^a-zA-Z0-9_\-]/g, '');
   const cleanSender = trimStr(input.senderNumber, 24).replace(/[^0-9+\-]/g, '');
+  if (cleanSender.length < 6 || cleanTrx.length < 4) {
+    throw new Error('সঠিক প্রেরক নাম্বার ও Transaction ID দিন।');
+  }
   try {
     await setDoc(doc(db, 'coinRequests', reqId), {
       id: reqId,
@@ -683,7 +710,10 @@ export function subscribeUserCoinRequests(
         .sort((a, b) => b.createdAtMs - a.createdAtMs);
       onRows(rows);
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
+    (err) => {
+      logFirestoreListenerError(err, OperationType.LIST, path);
+      onRows([]);
+    }
   );
 }
 
@@ -696,7 +726,10 @@ export function subscribeAllCoinRequests(onRows: (rows: CoinPurchaseRequestDoc[]
       const rows = snap.docs.map((d) => mapCoinRequestSnapshot(d.id, d.data() as Record<string, unknown>));
       onRows(rows);
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
+    (err) => {
+      logFirestoreListenerError(err, OperationType.LIST, path);
+      onRows([]);
+    }
   );
 }
 
@@ -796,7 +829,10 @@ export function subscribeAllUsers(onUsers: (rows: AdminPlayerSummary[]) => void)
       rows.sort((a, b) => b.updatedAtMs - a.updatedAtMs || b.createdAtMs - a.createdAtMs);
       onUsers(rows);
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
+    (err) => {
+      logFirestoreListenerError(err, OperationType.LIST, path);
+      onUsers([]);
+    }
   );
 }
 

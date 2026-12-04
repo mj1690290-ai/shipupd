@@ -1279,6 +1279,10 @@ export function buildPlayerShip(
     g.fillText(n, 128, 54);
     const lt = new THREE.CanvasTexture(lc);
     lt.colorSpace = THREE.SRGBColorSpace;
+    lt.generateMipmaps = true;
+    lt.minFilter = THREE.LinearMipmapLinearFilter;
+    lt.magFilter = THREE.LinearFilter;
+    lt.anisotropy = maxAniso;
     const l = mk(new THREE.PlaneGeometry(0.46, 0.14), new THREE.MeshBasicMaterial({ map: lt, transparent: true }), x, 12.02, 12.06);
     l.rotation.x = -1.15;
     l.castShadow = false;
@@ -1338,9 +1342,9 @@ export function buildPlayerShip(
     c.height = h;
     const tx = new THREE.CanvasTexture(c);
     tx.colorSpace = THREE.SRGBColorSpace;
-    tx.minFilter = THREE.LinearFilter;
+    tx.minFilter = THREE.LinearMipmapLinearFilter;
     tx.magFilter = THREE.LinearFilter;
-    tx.generateMipmaps = false;
+    tx.generateMipmaps = true;
     tx.anisotropy = maxAniso;
     return [c, c.getContext('2d')!, tx];
   };
@@ -1393,7 +1397,12 @@ export function buildPlayerShip(
   const rts: THREE.WebGLRenderTarget[] = [];
   for (let i = 0; i < 4; i++) {
     cams.push(new THREE.PerspectiveCamera(76, 16 / 9, 0.1, 420));
-    rts.push(new THREE.WebGLRenderTarget(768, 432, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }));
+    rts.push(
+      new THREE.WebGLRenderTarget(1024, 576, {
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+      })
+    );
   }
   const tvMat = new THREE.ShaderMaterial({
     uniforms: { t0: { value: rts[0].texture }, t1: { value: rts[1].texture }, t2: { value: rts[2].texture }, t3: { value: rts[3].texture }, uTime: timeU },
@@ -1646,14 +1655,21 @@ export function buildPlayerShip(
   ship.add(sternGuard.root);
   playerCrew.push(sternGuard);
 
-  // 6. 1F Engine Room Chief Engineer — inspects Diesel Engine & Gearbox Switch, shifts lever on Telegraph orders!
+  // 6. 1F Engine Room Chief Engineer — inspects Diesel Engine, Gearbox Switch & Shaft, rushes to lever on Telegraph orders!
   const engineEngineer = buildCrewActor({
     task: 'engineer',
     shirtHex: 0xf1f5f9,
     pantHex: 0x1e293b,
     hatType: 'hardhat',
     safetyVest: true,
-    stationary: true,
+    waypoints: [
+      [-3.78, 4.02, 18.25],
+      [-4.18, 4.02, 19.6],
+      [-3.95, 4.02, 22.8],
+      [-4.18, 4.02, 19.6],
+    ],
+    speed: 0.24,
+    stationary: false,
     phase: 0.5,
     baseRotY: 0,
     castShadow: !isSoftwareGl,
@@ -1662,18 +1678,38 @@ export function buildPlayerShip(
   ship.add(engineEngineer.root);
   playerCrew.push(engineEngineer);
 
-  // 7. 3F Bridge Helmsman (hidden automatically when player enters Helm seat)
+  // 7. 3F Bridge Helmsman / Officer (hidden automatically when player takes Helm seat)
+  // Grips the mahogany wheel with exact 2-bone arm IK while driving, and patrols Bridge Console & Wings when docked idle
   const helmOfficer = buildCrewActor({
     task: 'steer',
     shirtHex: 0xf6f9fc,
     pantHex: 0x182230,
     hatType: 'captain',
-    stationary: true,
+    waypoints: [
+      [0, 11.0, 13.64],
+      [-1.85, 11.0, 13.38],
+      [-4.2, 11.0, 13.38],
+      [-5.5, 11.0, 12.3],
+      [-6.35, 11.0, 13.25],
+      [-5.5, 11.0, 12.3],
+      [-4.2, 11.0, 13.38],
+      [-1.6, 11.0, 16.25],
+      [2.35, 11.0, 13.38],
+      [4.45, 11.0, 13.38],
+      [5.5, 11.0, 12.3],
+      [6.35, 11.0, 13.25],
+      [5.5, 11.0, 12.3],
+      [2.35, 11.0, 13.38],
+    ],
+    speed: 0.25,
+    stationary: false,
     phase: 0.1,
     baseRotY: 0,
     castShadow: !isSoftwareGl,
+    wheelPos: [0, 12.6, 13.28],
+    wheelRadius: 0.4,
   });
-  helmOfficer.root.position.set(0, 11.0, 13.94);
+  helmOfficer.root.position.set(0, 11.0, 13.64);
   ship.add(helmOfficer.root);
   playerCrew.push(helmOfficer);
 
@@ -1949,294 +1985,835 @@ export function buildPlayerShip(
   };
 }
 
+function makeCaptainSurfaceTextures(): {
+  skinBump: THREE.CanvasTexture;
+  clothWeave: THREE.CanvasTexture;
+  irisTex: THREE.CanvasTexture;
+} {
+  // Subtle dermal pore & micro-variation bump texture
+  const sc = document.createElement('canvas');
+  sc.width = sc.height = 128;
+  const sctx = sc.getContext('2d')!;
+  sctx.fillStyle = '#808080';
+  sctx.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 1800; i++) {
+    const x = (i * 53) % 128;
+    const y = Math.floor((i * 97) % 128);
+    const v = 118 + ((i * 29) % 22);
+    sctx.fillStyle = `rgb(${v},${v},${v})`;
+    sctx.fillRect(x, y, 2, 2);
+  }
+  const skinBump = new THREE.CanvasTexture(sc);
+  skinBump.wrapS = skinBump.wrapT = THREE.RepeatWrapping;
+  skinBump.repeat.set(3, 3);
+
+  // Tailored cotton / navy twill diagonal weave bump texture
+  const cc = document.createElement('canvas');
+  cc.width = cc.height = 128;
+  const cctx = cc.getContext('2d')!;
+  cctx.fillStyle = '#7e7e7e';
+  cctx.fillRect(0, 0, 128, 128);
+  for (let y = 0; y < 128; y += 2) {
+    for (let x = 0; x < 128; x += 2) {
+      const twill = ((x + y) & 3) === 0 ? 142 : 114;
+      cctx.fillStyle = `rgb(${twill},${twill},${twill})`;
+      cctx.fillRect(x, y, 2, 2);
+    }
+  }
+  const clothWeave = new THREE.CanvasTexture(cc);
+  clothWeave.wrapS = clothWeave.wrapT = THREE.RepeatWrapping;
+  clothWeave.repeat.set(6, 6);
+
+  // Realistic radial human eye texture (warm sclera, limbal ring, rich brown iris, deep pupil, catchlight)
+  const ec = document.createElement('canvas');
+  ec.width = ec.height = 128;
+  const ectx = ec.getContext('2d')!;
+  ectx.fillStyle = '#f6f2ee';
+  ectx.fillRect(0, 0, 128, 128);
+  const irisGrad = ectx.createRadialGradient(64, 64, 4, 64, 64, 30);
+  irisGrad.addColorStop(0, '#070709');
+  irisGrad.addColorStop(0.32, '#0b0a0c');
+  irisGrad.addColorStop(0.36, '#5c361c');
+  irisGrad.addColorStop(0.75, '#3b2110');
+  irisGrad.addColorStop(0.95, '#1b0f08');
+  irisGrad.addColorStop(1, '#d8ccc4');
+  ectx.fillStyle = irisGrad;
+  ectx.beginPath();
+  ectx.arc(64, 64, 31, 0, Math.PI * 2);
+  ectx.fill();
+  // Specular corneal glint
+  ectx.fillStyle = 'rgba(255,255,255,0.88)';
+  ectx.beginPath();
+  ectx.arc(54, 53, 5.2, 0, Math.PI * 2);
+  ectx.fill();
+  const irisTex = new THREE.CanvasTexture(ec);
+  irisTex.colorSpace = THREE.SRGBColorSpace;
+
+  return { skinBump, clothWeave, irisTex };
+}
+
 export function buildCaptainModel(scene: THREE.Scene) {
   const playerModel = new THREE.Group();
   playerModel.rotation.order = 'YXZ';
 
-  // Dynamic PBR materials so character skins & outfits switch cleanly in the Lobby & in-game
-  const shirtM = M(0xf7f9fc, { roughness: 0.44, metalness: 0.04 });
-  const jacketM = M(0x143354, { roughness: 0.5, metalness: 0.1 });
-  const pantM = M(0x15191f, { roughness: 0.58, metalness: 0.06 });
-  const skinM = M(0xdba078, { roughness: 0.48, metalness: 0.02 });
-  const hairM = M(0x171515, { roughness: 0.72 });
-  const shoeM = M(0x0f1216, { roughness: 0.24, metalness: 0.35 });
-  const hatM = M(0xf8fafd, { roughness: 0.35 });
-  const dark = M(0x181d24, { roughness: 0.42 });
-  const goldM = M(0xebb938, { metalness: 0.86, roughness: 0.2 });
-  const lensM = new THREE.MeshPhysicalMaterial({ color: 0x0b0e14, roughness: 0.08, metalness: 0.55, clearcoat: 1.0 });
-  const vestM = M(0xff7b1c, { roughness: 0.46 });
+  const { skinBump, clothWeave, irisTex } = makeCaptainSurfaceTextures();
+
+  // Dynamic PBR Physical materials for genuine skin softness, tailored cloth sheen & crisp leather/brass
+  const shirtM = new THREE.MeshPhysicalMaterial({
+    color: 0xf7f9fc,
+    roughness: 0.62,
+    metalness: 0.02,
+    bumpMap: clothWeave,
+    bumpScale: 0.004,
+    sheen: 0.48,
+    sheenRoughness: 0.72,
+    sheenColor: new THREE.Color(0xffffff),
+  });
+  const jacketM = new THREE.MeshPhysicalMaterial({
+    color: 0x143354,
+    roughness: 0.58,
+    metalness: 0.05,
+    bumpMap: clothWeave,
+    bumpScale: 0.006,
+    sheen: 0.52,
+    sheenRoughness: 0.68,
+    sheenColor: new THREE.Color(0x6da6d9),
+  });
+  const pantM = new THREE.MeshPhysicalMaterial({
+    color: 0x161c24,
+    roughness: 0.66,
+    metalness: 0.03,
+    bumpMap: clothWeave,
+    bumpScale: 0.005,
+    sheen: 0.42,
+    sheenRoughness: 0.75,
+    sheenColor: new THREE.Color(0x4b5c73),
+  });
+  const skinM = new THREE.MeshPhysicalMaterial({
+    color: 0xdba078,
+    roughness: 0.45,
+    metalness: 0.0,
+    bumpMap: skinBump,
+    bumpScale: 0.0025,
+    sheen: 0.36,
+    sheenRoughness: 0.62,
+    sheenColor: new THREE.Color(0xffbfa0),
+    clearcoat: 0.06,
+    clearcoatRoughness: 0.58,
+  });
+  const lipM = new THREE.MeshPhysicalMaterial({
+    color: 0xb8685c,
+    roughness: 0.38,
+    metalness: 0.0,
+    sheen: 0.25,
+    sheenColor: new THREE.Color(0xf2a69c),
+    clearcoat: 0.18,
+    clearcoatRoughness: 0.42,
+  });
+  const hairM = new THREE.MeshPhysicalMaterial({
+    color: 0x181413,
+    roughness: 0.56,
+    metalness: 0.04,
+    sheen: 0.42,
+    sheenRoughness: 0.48,
+    sheenColor: new THREE.Color(0x4a3b34),
+  });
+  const shoeM = new THREE.MeshPhysicalMaterial({
+    color: 0x101318,
+    roughness: 0.22,
+    metalness: 0.22,
+    clearcoat: 0.55,
+    clearcoatRoughness: 0.22,
+  });
+  const hatM = M(0xf8fafd, { roughness: 0.38, bumpMap: clothWeave, bumpScale: 0.004 });
+  const dark = M(0x181d24, { roughness: 0.44 });
+  const goldM = M(0xebb938, { metalness: 0.9, roughness: 0.18 });
+  const pearlM = new THREE.MeshPhysicalMaterial({ color: 0xf4f7fb, roughness: 0.16, clearcoat: 0.9 });
+  const eyeM = new THREE.MeshPhysicalMaterial({
+    map: irisTex,
+    roughness: 0.08,
+    metalness: 0.0,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.04,
+  });
+  const lensM = new THREE.MeshPhysicalMaterial({
+    color: 0x0b1018,
+    roughness: 0.05,
+    metalness: 0.45,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.04,
+    transparent: true,
+    opacity: 0.74,
+  });
+  const vestM = M(0xff7b1c, { roughness: 0.48, bumpMap: clothWeave, bumpScale: 0.005 });
   const reflM = M(0xecff7a, { roughness: 0.28, emissive: 0x455209, emissiveIntensity: 0.35 });
 
-  // Anatomically contoured legs: thigh -> knee -> tailored trouser calf -> polished leather Oxford dress shoe
+  // Grounded contact shadow disc beneath feet so character never looks floating
+  const contactShadowGeo = new THREE.CircleGeometry(0.38, 24);
+  const contactShadowMat = new THREE.MeshBasicMaterial({
+    color: 0x040912,
+    transparent: true,
+    opacity: 0.34,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const contactShadow = new THREE.Mesh(contactShadowGeo, contactShadowMat);
+  contactShadow.rotation.x = -Math.PI / 2;
+  contactShadow.position.y = 0.008;
+  playerModel.add(contactShadow);
+
+  // Reusable sculpted anatomical Oxford dress shoe (heel, sole welt, vamp, rounded toe cap)
+  const buildOxfordShoe = () => {
+    const shoeG = new THREE.Group();
+    const lastPts = [
+      new THREE.Vector2(0.0, 0.0),
+      new THREE.Vector2(0.048, 0.002),
+      new THREE.Vector2(0.05, 0.03),
+      new THREE.Vector2(0.044, 0.068),
+      new THREE.Vector2(0.036, 0.088),
+      new THREE.Vector2(0.0, 0.092),
+    ];
+    const upperGeo = new THREE.LatheGeometry(lastPts, 18);
+    upperGeo.scale(0.95, 1.0, 2.35);
+    const upper = new THREE.Mesh(upperGeo, shoeM);
+    upper.position.set(0, 0.014, -0.062);
+    upper.castShadow = true;
+    shoeG.add(upper);
+
+    // Outsole + stacked heel
+    const soleShape = new THREE.Shape();
+    soleShape.moveTo(-0.044, 0.055);
+    soleShape.quadraticCurveTo(-0.052, -0.06, -0.036, -0.155);
+    soleShape.quadraticCurveTo(0, -0.195, 0.036, -0.155);
+    soleShape.quadraticCurveTo(0.052, -0.06, 0.044, 0.055);
+    soleShape.quadraticCurveTo(0, 0.072, -0.044, 0.055);
+    const soleGeo = new THREE.ExtrudeGeometry(soleShape, { depth: 0.015, bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.003, bevelSegments: 2 });
+    soleGeo.rotateX(Math.PI / 2);
+    const sole = new THREE.Mesh(soleGeo, dark);
+    sole.position.set(0, 0.018, 0);
+    sole.castShadow = true;
+    shoeG.add(sole);
+
+    const heel = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.042, 0.022, 14), dark);
+    heel.scale.set(0.95, 1, 1.15);
+    heel.position.set(0, 0.011, 0.022);
+    shoeG.add(heel);
+
+    // Ankle collar cuff & sock transition
+    const sock = new THREE.Mesh(new THREE.CylinderGeometry(0.043, 0.041, 0.045, 14), dark);
+    sock.position.set(0, 0.095, 0.004);
+    shoeG.add(sock);
+    return shoeG;
+  };
+
+  // Anatomically contoured legs with articulated knee joints (LatheGeometry quadriceps + gastrocnemius calf)
   const makeLeg = (sx: number) => {
     const hip = new THREE.Group();
-    hip.position.set(sx, 0.88, 0);
+    hip.position.set(sx, 0.90, 0);
 
-    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.076, 0.4, 16), pantM);
-    thigh.position.set(0, -0.2, 0);
-    thigh.scale.set(0.95, 1, 1.04);
+    const thighProfile = [
+      new THREE.Vector2(0.068, -0.41),
+      new THREE.Vector2(0.075, -0.32),
+      new THREE.Vector2(0.092, -0.16),
+      new THREE.Vector2(0.104, -0.04),
+      new THREE.Vector2(0.098, 0.03),
+    ];
+    const thighGeo = new THREE.LatheGeometry(thighProfile, 18);
+    thighGeo.scale(0.96, 1, 1.05);
+    const thigh = new THREE.Mesh(thighGeo, pantM);
     thigh.castShadow = true;
     hip.add(thigh);
 
-    const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.074, 0.056, 0.4, 16), pantM);
-    shin.position.set(0, -0.57, 0.005);
+    const kneeJoint = new THREE.Mesh(new THREE.SphereGeometry(0.069, 14, 12), pantM);
+    kneeJoint.position.set(0, -0.41, 0);
+    kneeJoint.scale.set(0.96, 1, 1.04);
+    hip.add(kneeJoint);
+
+    const knee = new THREE.Group();
+    knee.position.set(0, -0.41, 0);
+    hip.add(knee);
+
+    const shinProfile = [
+      new THREE.Vector2(0.056, -0.405),
+      new THREE.Vector2(0.06, -0.36),
+      new THREE.Vector2(0.054, -0.30),
+      new THREE.Vector2(0.071, -0.16),
+      new THREE.Vector2(0.073, -0.08),
+      new THREE.Vector2(0.068, 0.0),
+    ];
+    const shinGeo = new THREE.LatheGeometry(shinProfile, 18);
+    shinGeo.scale(0.96, 1, 1.04);
+    const shin = new THREE.Mesh(shinGeo, pantM);
     shin.castShadow = true;
-    hip.add(shin);
+    knee.add(shin);
 
-    // Polished Oxford dress shoe (heel + vamp + rounded toe cap)
-    const shoeBase = new THREE.Mesh(new THREE.BoxGeometry(0.096, 0.058, 0.2), shoeM);
-    shoeBase.position.set(0, -0.825, -0.04);
-    shoeBase.castShadow = true;
-    hip.add(shoeBase);
-    const shoeToe = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 10), shoeM);
-    shoeToe.scale.set(0.94, 0.62, 1.35);
-    shoeToe.position.set(0, -0.825, -0.14);
-    shoeToe.castShadow = true;
-    hip.add(shoeToe);
+    // Crisp tailored trouser hem cuff at ankle
+    const hem = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.064, 0.035, 16), pantM);
+    hem.position.set(0, -0.39, 0.002);
+    knee.add(hem);
 
-    return hip;
+    // Oxford shoe placed at -0.49 below knee so sole rests flush at world y = 0.00 (0.90 - 0.41 - 0.49 = 0)
+    const shoe = buildOxfordShoe();
+    shoe.position.set(0, -0.49, 0);
+    knee.add(shoe);
+
+    return { hip, knee };
   };
-  const legL = makeLeg(-0.108);
-  const legR = makeLeg(0.108);
+  const legLeftRig = makeLeg(-0.106);
+  const legRightRig = makeLeg(0.106);
+  const legL = legLeftRig.hip;
+  const legR = legRightRig.hip;
+  const kneeL = legLeftRig.knee;
+  const kneeR = legRightRig.knee;
 
-  // Sculpted Athletic Torso + Waist Belt with Gold Buckle
-  const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.162, 0.18, 18), pantM);
-  pelvis.position.set(0, 0.94, 0);
-  pelvis.scale.set(1.12, 1, 0.72);
+  // Articulated Torso Group (centered at hip height y = 0.90)
+  const torso = new THREE.Group();
+  torso.position.set(0, 0.90, 0);
+
+  // Pelvis & tailored trouser waistband
+  const pelvisGeo = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.142, -0.04),
+      new THREE.Vector2(0.168, 0.03),
+      new THREE.Vector2(0.164, 0.11),
+      new THREE.Vector2(0.156, 0.15),
+    ],
+    22
+  );
+  pelvisGeo.scale(1.14, 1, 0.74);
+  const pelvis = new THREE.Mesh(pelvisGeo, pantM);
   pelvis.castShadow = true;
+  torso.add(pelvis);
 
-  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.168, 0.168, 0.042, 18), dark);
-  belt.position.set(0, 1.03, 0);
-  belt.scale.set(1.13, 1, 0.74);
-  const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.048, 0.024), goldM);
-  buckle.position.set(0, 1.03, -0.125);
+  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.166, 0.038, 22), dark);
+  belt.position.set(0, 0.145, 0);
+  belt.scale.set(1.14, 1, 0.75);
+  torso.add(belt);
+  const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.044, 0.022), goldM);
+  buckle.position.set(0, 0.145, -0.126);
+  torso.add(buckle);
 
-  const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.224, 0.164, 0.46, 20), shirtM);
-  chest.position.set(0, 1.27, 0);
-  chest.scale.set(1.14, 1, 0.7);
+  // Anatomically tapered ribcage, chest & shoulder slope via LatheGeometry
+  const chestProfile = [
+    new THREE.Vector2(0.154, 0.13),
+    new THREE.Vector2(0.162, 0.22),
+    new THREE.Vector2(0.194, 0.34),
+    new THREE.Vector2(0.222, 0.47),
+    new THREE.Vector2(0.214, 0.56),
+    new THREE.Vector2(0.135, 0.615),
+    new THREE.Vector2(0.072, 0.635),
+  ];
+  const chestGeo = new THREE.LatheGeometry(chestProfile, 24);
+  chestGeo.scale(1.16, 1, 0.72);
+  const chest = new THREE.Mesh(chestGeo, shirtM);
   chest.castShadow = true;
+  torso.add(chest);
 
-  const shoulderCap = new THREE.Mesh(new THREE.SphereGeometry(0.218, 18, 12), shirtM);
-  shoulderCap.position.set(0, 1.46, 0);
-  shoulderCap.scale.set(1.24, 0.42, 0.7);
-
-  // Open V-collar neckline showing skin + folded crisp collar lapels
-  const neckV = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.16, 4), skinM);
-  neckV.rotation.x = Math.PI;
-  neckV.rotation.y = Math.PI / 4;
-  neckV.position.set(0, 1.44, -0.112);
-
+  // Sculpted pectoral contour + shirt front button placket & pearl buttons
+  const pecGeo = new THREE.SphereGeometry(0.11, 14, 10);
   for (const s of [-1, 1]) {
-    const lapel = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.12, 0.025), shirtM);
-    lapel.position.set(s * 0.056, 1.45, -0.115);
-    lapel.rotation.z = s * -0.45;
-    lapel.rotation.y = s * 0.25;
-    playerModel.add(lapel);
+    const pec = new THREE.Mesh(pecGeo, shirtM);
+    pec.scale.set(1.05, 0.85, 0.52);
+    pec.position.set(s * 0.095, 0.455, -0.118);
+    torso.add(pec);
+  }
+  const placket = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.36, 0.012), shirtM);
+  placket.position.set(0, 0.36, -0.148);
+  torso.add(placket);
+  for (let bi = 0; bi < 4; bi++) {
+    const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.008, 10), pearlM);
+    btn.rotation.x = Math.PI / 2;
+    btn.position.set(0, 0.23 + bi * 0.085, -0.156);
+    torso.add(btn);
   }
 
-  // Officer Shirt Details: Gold Anchor Emblem (left chest), Name Tag (right chest), Shoulder Epaulettes
-  const anchorCrest = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.014, 12), goldM);
-  anchorCrest.rotation.x = Math.PI / 2;
-  anchorCrest.position.set(0.092, 1.33, -0.145);
+  // Open V-collar showing skin collarbone + crisp folded shirt collar flaps
+  const collarBase = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.09, 0.055, 18), shirtM);
+  collarBase.position.set(0, 0.625, 0.004);
+  torso.add(collarBase);
+  const neckV = new THREE.Mesh(new THREE.ConeGeometry(0.068, 0.14, 4), skinM);
+  neckV.rotation.x = Math.PI;
+  neckV.rotation.y = Math.PI / 4;
+  neckV.position.set(0, 0.56, -0.108);
+  torso.add(neckV);
 
-  const nameTag = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.022, 0.012), dark);
-  nameTag.position.set(-0.09, 1.33, -0.144);
-  const nameTagTrim = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.012, 0.014), goldM);
-  nameTagTrim.position.set(-0.09, 1.33, -0.146);
+  const collarLeafShape = new THREE.Shape();
+  collarLeafShape.moveTo(0, 0);
+  collarLeafShape.lineTo(0.072, -0.02);
+  collarLeafShape.lineTo(0.048, -0.095);
+  collarLeafShape.lineTo(-0.008, -0.045);
+  collarLeafShape.closePath();
+  const collarLeafGeo = new THREE.ExtrudeGeometry(collarLeafShape, { depth: 0.01, bevelEnabled: true, bevelSize: 0.003, bevelThickness: 0.003, bevelSegments: 2 });
+  for (const s of [-1, 1]) {
+    const flap = new THREE.Mesh(collarLeafGeo, shirtM);
+    flap.position.set(s * 0.024, 0.625, -0.085);
+    flap.rotation.y = s * -0.45;
+    flap.rotation.z = s * 0.18;
+    flap.scale.x = s;
+    torso.add(flap);
+  }
+
+  // Officer Pockets, Gold Anchor Emblem, Nameplate & Shoulder Epaulettes
+  for (const px of [-0.095, 0.095]) {
+    const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.076, 0.085, 0.014), shirtM);
+    pocket.position.set(px, 0.43, -0.15);
+    pocket.rotation.y = px < 0 ? 0.18 : -0.18;
+    const flap = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.024, 0.017), shirtM);
+    flap.position.set(px, 0.465, -0.152);
+    flap.rotation.y = px < 0 ? 0.18 : -0.18;
+    torso.add(pocket, flap);
+  }
+  const anchorCrest = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.012, 14), goldM);
+  anchorCrest.rotation.x = Math.PI / 2;
+  anchorCrest.position.set(0.095, 0.495, -0.148);
+  const nameTag = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.022, 0.01), dark);
+  nameTag.position.set(-0.095, 0.495, -0.148);
+  const nameTagTrim = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.011, 0.012), goldM);
+  nameTagTrim.position.set(-0.095, 0.495, -0.15);
+  torso.add(anchorCrest, nameTag, nameTagTrim);
 
   const epaulettes: THREE.Group[] = [];
-  for (const ex of [-0.185, 0.185]) {
+  for (const ex of [-0.18, 0.18]) {
     const epG = new THREE.Group();
-    epG.position.set(ex, 1.52, 0);
-    epG.rotation.z = ex < 0 ? 0.16 : -0.16;
-    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.022, 0.056), dark);
+    epG.position.set(ex, 0.595, 0);
+    epG.rotation.z = ex < 0 ? 0.24 : -0.24;
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.018, 0.054), dark);
     epG.add(strap);
-    for (const bxOff of [-0.028, 0, 0.028]) {
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.026, 0.058), goldM);
+    for (const bxOff of [-0.026, 0, 0.026]) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.013, 0.022, 0.056), goldM);
       bar.position.x = bxOff;
       epG.add(bar);
     }
-    playerModel.add(epG);
+    torso.add(epG);
     epaulettes.push(epG);
   }
 
-  // Optional Blazer/Tie & Safety Vest groups toggled by CharacterPreset
+  // Optional Navy Commander Blazer + Silk Tie
   const blazerGroup = new THREE.Group();
-  const tieMesh = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.25, 0.025), dark);
-  tieMesh.position.set(0, 1.31, -0.146);
-  const blazerJacket = new THREE.Mesh(new THREE.CylinderGeometry(0.232, 0.174, 0.45, 18, 1, false, -Math.PI * 0.72, Math.PI * 1.44), jacketM);
-  blazerJacket.position.set(0, 1.26, 0.01);
-  blazerJacket.scale.set(1.15, 1, 0.72);
-  blazerGroup.add(tieMesh, blazerJacket);
+  const tieMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.026, 0.26, 8), dark);
+  tieMesh.scale.set(1.2, 1, 0.45);
+  tieMesh.position.set(0, 0.44, -0.148);
+  const tieKnot = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.034, 0.024), dark);
+  tieKnot.position.set(0, 0.575, -0.135);
+  const blazerShell = new THREE.Mesh(
+    new THREE.LatheGeometry(chestProfile.slice(0, 6), 22, -Math.PI * 0.68, Math.PI * 1.36),
+    jacketM
+  );
+  blazerShell.scale.set(1.2, 1.01, 0.75);
+  blazerShell.castShadow = true;
+  blazerGroup.add(tieMesh, tieKnot, blazerShell);
+  for (const s of [-1, 1]) {
+    const bLapel = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.28, 0.02), jacketM);
+    bLapel.position.set(s * 0.068, 0.47, -0.145);
+    bLapel.rotation.z = s * -0.24;
+    bLapel.rotation.y = s * 0.22;
+    blazerGroup.add(bLapel);
+  }
   blazerGroup.visible = false;
-  playerModel.add(blazerGroup);
+  torso.add(blazerGroup);
 
+  // Optional Chief Engineer High-Vis Vest
   const vestGroup = new THREE.Group();
-  const vestShell = new THREE.Mesh(new THREE.CylinderGeometry(0.234, 0.178, 0.36, 16), vestM);
-  vestShell.position.set(0, 1.24, 0);
-  vestShell.scale.set(1.15, 1, 0.72);
-  const vestBand = new THREE.Mesh(new THREE.CylinderGeometry(0.238, 0.2, 0.06, 16), reflM);
-  vestBand.position.set(0, 1.18, 0);
-  vestBand.scale.set(1.15, 1, 0.73);
+  const vestShell = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.175, 0.36, 18), vestM);
+  vestShell.position.set(0, 0.35, 0);
+  vestShell.scale.set(1.18, 1, 0.74);
+  const vestBand = new THREE.Mesh(new THREE.CylinderGeometry(0.234, 0.198, 0.056, 18), reflM);
+  vestBand.position.set(0, 0.28, 0);
+  vestBand.scale.set(1.18, 1, 0.75);
   vestGroup.add(vestShell, vestBand);
   vestGroup.visible = false;
-  playerModel.add(vestGroup);
+  torso.add(vestGroup);
 
-  // Lifelike Articulated Arms (Short-sleeve cuff + bare muscular forearm + wristwatch + sculpted hand)
+  // Sculpted 5-Finger Human Hand Builder (Palm + Thumb + Index/Middle/Ring/Pinky with articulated curl)
+  const buildHumanHand = (sx: number) => {
+    const handG = new THREE.Group();
+    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.036, 14, 12), skinM);
+    palm.scale.set(0.7, 1.25, 0.96);
+    palm.position.set(0, -0.042, -0.008);
+    palm.castShadow = true;
+    handG.add(palm);
+
+    // 4 graduated fingers (index -> pinky from -Z toward +Z)
+    const fingerSpecs = [
+      { z: -0.028, len: 0.066, r: 0.0086, curl: 0.32 },
+      { z: -0.01, len: 0.072, r: 0.0088, curl: 0.36 },
+      { z: 0.008, len: 0.066, r: 0.0082, curl: 0.42 },
+      { z: 0.024, len: 0.053, r: 0.0072, curl: 0.48 },
+    ];
+    for (const fs of fingerSpecs) {
+      const fBase = new THREE.Group();
+      fBase.position.set(0, -0.082, fs.z);
+      fBase.rotation.z = sx < 0 ? 0.14 : -0.14;
+      fBase.rotation.x = fs.curl * 0.4;
+      const ph1 = new THREE.Mesh(new THREE.CapsuleGeometry(fs.r, fs.len * 0.46, 4, 8), skinM);
+      ph1.position.y = -fs.len * 0.25;
+      fBase.add(ph1);
+      const ph2 = new THREE.Mesh(new THREE.CapsuleGeometry(fs.r * 0.85, fs.len * 0.36, 4, 8), skinM);
+      ph2.position.set(sx < 0 ? 0.006 : -0.006, -fs.len * 0.66, 0);
+      ph2.rotation.z = sx < 0 ? 0.24 : -0.24;
+      fBase.add(ph2);
+      handG.add(fBase);
+    }
+
+    // Opposable thumb on forward palm edge
+    const thumbG = new THREE.Group();
+    thumbG.position.set(sx < 0 ? 0.016 : -0.016, -0.036, -0.036);
+    thumbG.rotation.set(0.42, 0, sx < 0 ? 0.28 : -0.28);
+    const thMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.0098, 0.042, 4, 8), skinM);
+    thMesh.position.y = -0.022;
+    thumbG.add(thMesh);
+    handG.add(thumbG);
+
+    return handG;
+  };
+
+  // Articulated Realistic Arms (Deltoid -> Sleeve -> Elbow Joint -> Tapered Muscular Forearm -> Watch -> 5-Finger Hand)
   const sleeveMeshes: THREE.Mesh[] = [];
   const forearmMeshes: THREE.Mesh[] = [];
   const makeArm = (sx: number, isLeft: boolean) => {
-    const sh = new THREE.Group();
-    sh.position.set(sx, 1.46, 0);
+    const shoulder = new THREE.Group();
+    shoulder.position.set(sx, 0.56, 0);
 
-    const upperSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.066, 0.062, 0.22, 14), shirtM);
-    upperSleeve.position.set(0, -0.11, 0);
+    const deltoid = new THREE.Mesh(new THREE.SphereGeometry(0.072, 16, 12), shirtM);
+    deltoid.scale.set(0.95, 1.05, 0.92);
+    deltoid.castShadow = true;
+    shoulder.add(deltoid);
+    sleeveMeshes.push(deltoid);
+
+    const upperGeo = new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.058, -0.26),
+        new THREE.Vector2(0.064, -0.15),
+        new THREE.Vector2(0.068, -0.05),
+        new THREE.Vector2(0.062, 0.0),
+      ],
+      16
+    );
+    const upperSleeve = new THREE.Mesh(upperGeo, shirtM);
     upperSleeve.castShadow = true;
-    sh.add(upperSleeve);
+    shoulder.add(upperSleeve);
     sleeveMeshes.push(upperSleeve);
 
-    const sleeveCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.028, 14), shirtM);
-    sleeveCuff.position.set(0, -0.21, 0);
-    sh.add(sleeveCuff);
+    const sleeveCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.064, 0.026, 16), shirtM);
+    sleeveCuff.position.set(0, -0.215, 0);
+    shoulder.add(sleeveCuff);
     sleeveMeshes.push(sleeveCuff);
 
-    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.04, 0.25, 12), skinM);
-    forearm.position.set(0, -0.34, -0.015);
-    forearm.rotation.x = 0.08;
-    forearm.castShadow = true;
-    sh.add(forearm);
-    forearmMeshes.push(forearm);
+    const elbowCap = new THREE.Mesh(new THREE.SphereGeometry(0.052, 12, 10), skinM);
+    elbowCap.position.set(0, -0.265, 0);
+    shoulder.add(elbowCap);
+    forearmMeshes.push(elbowCap);
+
+    const forearm = new THREE.Group();
+    forearm.position.set(0, -0.265, 0);
+    shoulder.add(forearm);
+
+    const forearmGeo = new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.036, -0.255),
+        new THREE.Vector2(0.04, -0.18),
+        new THREE.Vector2(0.054, -0.07),
+        new THREE.Vector2(0.05, 0.0),
+      ],
+      16
+    );
+    const forearmMesh = new THREE.Mesh(forearmGeo, skinM);
+    forearmMesh.castShadow = true;
+    forearm.add(forearmMesh);
+    forearmMeshes.push(forearmMesh);
 
     if (isLeft) {
-      const watchStrap = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.028, 12), dark);
-      watchStrap.position.set(0, -0.43, -0.022);
-      sh.add(watchStrap);
-      const watchFace = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.018, 12), goldM);
-      watchFace.rotation.z = Math.PI / 2;
-      watchFace.position.set(-0.04, -0.43, -0.022);
-      sh.add(watchFace);
+      const strap = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.024, 14), dark);
+      strap.position.set(0, -0.225, 0);
+      forearm.add(strap);
+      const watchCase = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.012, 14), goldM);
+      watchCase.rotation.z = Math.PI / 2;
+      watchCase.position.set(-0.038, -0.225, 0);
+      forearm.add(watchCase);
+      const watchGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.014, 14), lensM);
+      watchGlass.rotation.z = Math.PI / 2;
+      watchGlass.position.set(-0.039, -0.225, 0);
+      forearm.add(watchGlass);
     }
 
-    // Sculpted palm + thumb
-    const palm = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.09, 0.072), skinM);
-    palm.position.set(0, -0.5, -0.026);
-    palm.castShadow = true;
-    sh.add(palm);
-    const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.013, 0.036, 4, 6), skinM);
-    thumb.position.set(sx < 0 ? 0.024 : -0.024, -0.49, -0.055);
-    thumb.rotation.x = 0.4;
-    sh.add(thumb);
+    const hand = buildHumanHand(sx);
+    hand.position.set(0, -0.252, 0);
+    forearm.add(hand);
 
-    return sh;
+    return { shoulder, forearm };
   };
-  const armL = makeArm(-0.275, true);
-  const armR = makeArm(0.275, false);
+  const armLeftRig = makeArm(-0.268, true);
+  const armRightRig = makeArm(0.268, false);
+  const armL = armLeftRig.shoulder;
+  const armR = armRightRig.shoulder;
+  const forearmL = armLeftRig.forearm;
+  const forearmR = armRightRig.forearm;
+  torso.add(armL, armR);
 
-  // Lifelike Sculpted Head: Neck + Jawline + Cranium + Ears + Nose + Eyebrows + Styled Swept Hair + Beard + Aviator Sunglasses
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.072, 0.13, 14), skinM);
-  neck.position.set(0, 1.54, 0);
+  // Articulated Neck & High-Definition Lifelike Human Head
+  const head = new THREE.Group();
+  head.position.set(0, 0.635, 0);
+  torso.add(head);
 
-  const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.138, 20, 16), skinM);
-  cranium.position.set(0, 1.7, -0.008);
-  cranium.scale.set(0.88, 1.06, 0.96);
+  // Tapered anatomical neck with subtle throat & trapezius blend
+  const neckGeo = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.068, 0.0),
+      new THREE.Vector2(0.058, 0.045),
+      new THREE.Vector2(0.055, 0.095),
+      new THREE.Vector2(0.058, 0.13),
+    ],
+    18
+  );
+  const neck = new THREE.Mesh(neckGeo, skinM);
+  neck.castShadow = true;
+  head.add(neck);
+
+  // Sculpted human skull & organic facial contour (forehead + zygomatic cheeks + tapered chin/jaw)
+  const headSculptGeo = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.0, 0.065),
+      new THREE.Vector2(0.052, 0.075),
+      new THREE.Vector2(0.088, 0.115),
+      new THREE.Vector2(0.112, 0.165),
+      new THREE.Vector2(0.124, 0.215),
+      new THREE.Vector2(0.122, 0.265),
+      new THREE.Vector2(0.098, 0.308),
+      new THREE.Vector2(0.052, 0.332),
+      new THREE.Vector2(0.0, 0.338),
+    ],
+    26
+  );
+  headSculptGeo.scale(0.9, 1.0, 1.02);
+  const cranium = new THREE.Mesh(headSculptGeo, skinM);
+  cranium.position.set(0, 0.0, -0.012);
   cranium.castShadow = true;
+  head.add(cranium);
 
-  const jaw = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.072, 0.09, 14), skinM);
-  jaw.position.set(0, 1.615, -0.028);
-  jaw.scale.set(0.92, 1, 0.96);
+  // Subtle cheekbones & chin prominence for lifelike facial structure
+  for (const cx of [-0.048, 0.048]) {
+    const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.046, 14, 12), skinM);
+    cheek.scale.set(0.95, 0.85, 0.75);
+    cheek.position.set(cx, 0.175, -0.095);
+    head.add(cheek);
+  }
+  const chin = new THREE.Mesh(new THREE.SphereGeometry(0.038, 12, 10), skinM);
+  chin.scale.set(1.05, 0.82, 0.85);
+  chin.position.set(0, 0.092, -0.105);
+  head.add(chin);
 
-  for (const ex of [-0.125, 0.125]) {
-    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.028, 10, 8), skinM);
-    ear.scale.set(0.45, 1.15, 0.72);
-    ear.position.set(ex, 1.69, 0.008);
-    playerModel.add(ear);
+  // Detailed ears (outer helix + inner concha)
+  for (const ex of [-0.114, 0.114]) {
+    const earG = new THREE.Group();
+    earG.position.set(ex, 0.195, 0.004);
+    earG.rotation.y = ex < 0 ? 0.22 : -0.22;
+    const earOuter = new THREE.Mesh(new THREE.SphereGeometry(0.025, 12, 10), skinM);
+    earOuter.scale.set(0.42, 1.25, 0.72);
+    const earRim = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.0055, 8, 14, Math.PI * 1.4), skinM);
+    earRim.rotation.y = Math.PI / 2;
+    earRim.rotation.z = -0.3;
+    earRim.position.x = ex < 0 ? -0.003 : 0.003;
+    earG.add(earOuter, earRim);
+    head.add(earG);
   }
 
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.056, 8), skinM);
-  nose.rotation.x = -Math.PI / 2;
-  nose.position.set(0, 1.685, -0.146);
+  // Lifelike Human Eyes (sclera + iris + pupil + specular catchlight + upper & lower eyelids + arched brows)
+  const buildEye = (ex: number) => {
+    const socket = new THREE.Group();
+    socket.position.set(ex, 0.214, -0.108);
 
-  for (const ex of [-0.044, 0.044]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 8), dark);
-    eye.position.set(ex, 1.715, -0.126);
-    playerModel.add(eye);
-    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.011, 0.016), hairM);
-    brow.position.set(ex, 1.742, -0.128);
-    brow.rotation.z = ex < 0 ? 0.08 : -0.08;
-    playerModel.add(brow);
+    const eyeball = new THREE.Mesh(new THREE.SphereGeometry(0.016, 16, 14), eyeM);
+    // Align SphereGeometry u=0.5 (+X) iris center to face forward (-Z)
+    eyeball.rotation.y = Math.PI / 2;
+    socket.add(eyeball);
+
+    // Upper eyelid (used for subtle natural blinking)
+    const upperLid = new THREE.Group();
+    const upperCap = new THREE.Mesh(
+      new THREE.SphereGeometry(0.0178, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.48),
+      skinM
+    );
+    upperCap.rotation.x = -0.28;
+    upperLid.add(upperCap);
+    socket.add(upperLid);
+
+    // Lower lid rim
+    const lowerLid = new THREE.Mesh(
+      new THREE.SphereGeometry(0.0172, 12, 8, 0, Math.PI * 2, Math.PI * 0.58, Math.PI * 0.35),
+      skinM
+    );
+    lowerLid.rotation.x = 0.2;
+    socket.add(lowerLid);
+
+    // Curved natural eyebrow
+    const browCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(ex < 0 ? 0.018 : -0.018, 0.025, -0.008),
+      new THREE.Vector3(0, 0.031, -0.014),
+      new THREE.Vector3(ex < 0 ? -0.022 : 0.022, 0.024, -0.002),
+    ]);
+    const brow = new THREE.Mesh(new THREE.TubeGeometry(browCurve, 10, 0.0046, 6, false), hairM);
+    socket.add(brow);
+
+    head.add(socket);
+    return upperLid;
+  };
+  const eyelidL = buildEye(-0.041);
+  const eyelidR = buildEye(0.041);
+
+  // Sculpted Anatomical Human Nose (bridge + rounded tip + alar nostrils)
+  const noseBridge = new THREE.Mesh(new THREE.CapsuleGeometry(0.0095, 0.036, 4, 10), skinM);
+  noseBridge.position.set(0, 0.194, -0.125);
+  noseBridge.rotation.x = 0.36;
+  const noseTip = new THREE.Mesh(new THREE.SphereGeometry(0.0135, 12, 10), skinM);
+  noseTip.scale.set(1.05, 0.88, 1.08);
+  noseTip.position.set(0, 0.172, -0.137);
+  head.add(noseBridge, noseTip);
+  for (const nx of [-0.011, 0.011]) {
+    const nostril = new THREE.Mesh(new THREE.SphereGeometry(0.008, 10, 8), skinM);
+    nostril.position.set(nx, 0.168, -0.129);
+    head.add(nostril);
   }
 
-  // Sculpted modern styled swept hair (crown + top wave + back fade)
-  const hairBack = new THREE.Mesh(new THREE.SphereGeometry(0.142, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.54), hairM);
-  hairBack.position.set(0, 1.72, 0.014);
+  // Sculpted Realistic Lips (Upper Cupid's bow + fuller lower lip)
+  const upperLipCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.026, 0.138, -0.118),
+    new THREE.Vector3(-0.008, 0.143, -0.128),
+    new THREE.Vector3(0, 0.14, -0.129),
+    new THREE.Vector3(0.008, 0.143, -0.128),
+    new THREE.Vector3(0.026, 0.138, -0.118),
+  ]);
+  const upperLip = new THREE.Mesh(new THREE.TubeGeometry(upperLipCurve, 14, 0.0052, 8, false), lipM);
+  const lowerLipCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.024, 0.135, -0.118),
+    new THREE.Vector3(0, 0.129, -0.129),
+    new THREE.Vector3(0.024, 0.135, -0.118),
+  ]);
+  const lowerLip = new THREE.Mesh(new THREE.TubeGeometry(lowerLipCurve, 12, 0.0064, 8, false), lipM);
+  head.add(upperLip, lowerLip);
+
+  // Layered Modern Styled Human Hair (back/side fade + sideburns + sculpted swept wave locks)
+  const hairBack = new THREE.Mesh(
+    new THREE.SphereGeometry(0.128, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    hairM
+  );
+  hairBack.scale.set(0.91, 1.04, 1.05);
+  hairBack.position.set(0, 0.228, 0.004);
   hairBack.rotation.x = 0.28;
-  const hairTop = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 10), hairM);
-  hairTop.scale.set(0.96, 0.52, 1.14);
-  hairTop.position.set(0, 1.82, -0.015);
-  hairTop.rotation.x = -0.18;
+  hairBack.castShadow = true;
+  head.add(hairBack);
 
-  // Neat sculpted beard & mustache
-  const beardGroup = new THREE.Group();
-  const beardJaw = new THREE.Mesh(new THREE.CylinderGeometry(0.112, 0.078, 0.082, 16, 1, false, Math.PI * 0.55, Math.PI * 0.9), hairM);
-  beardJaw.position.set(0, 1.615, -0.032);
-  beardJaw.scale.set(0.94, 1, 0.98);
-  const mustache = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.014, 0.022), hairM);
-  mustache.position.set(0, 1.655, -0.132);
-  beardGroup.add(beardJaw, mustache);
-
-  // Sleek dark aviator sunglasses
-  const glassesGroup = new THREE.Group();
-  for (const gx of [-0.046, 0.046]) {
-    const lens = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.036, 0.014), lensM);
-    lens.position.set(gx, 1.716, -0.144);
-    const rim = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.042, 0.01), goldM);
-    rim.position.set(gx, 1.716, -0.142);
-    glassesGroup.add(rim, lens);
+  for (const sx of [-0.098, 0.098]) {
+    const sideburn = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.056, 0.032), hairM);
+    sideburn.position.set(sx, 0.205, -0.028);
+    sideburn.rotation.y = sx < 0 ? 0.15 : -0.15;
+    head.add(sideburn);
   }
-  const bridgeBar = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.008, 0.012), goldM);
-  bridgeBar.position.set(0, 1.724, -0.144);
-  glassesGroup.add(bridgeBar);
 
-  // Peaked Officer Cap (shown for Cap presets)
+  const hairTop = new THREE.Group();
+  const crownBase = new THREE.Mesh(new THREE.SphereGeometry(0.112, 18, 12), hairM);
+  crownBase.scale.set(0.95, 0.46, 1.15);
+  crownBase.position.set(0, 0.312, -0.014);
+  crownBase.rotation.x = -0.14;
+  hairTop.add(crownBase);
+  for (let li = -2; li <= 2; li++) {
+    const lockCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(li * 0.026, 0.285, -0.105 + Math.abs(li) * 0.012),
+      new THREE.Vector3(li * 0.028 + 0.012, 0.342, -0.04),
+      new THREE.Vector3(li * 0.024, 0.326, 0.065),
+    ]);
+    const lockMesh = new THREE.Mesh(new THREE.TubeGeometry(lockCurve, 12, 0.019 - Math.abs(li) * 0.002, 8, false), hairM);
+    hairTop.add(lockMesh);
+  }
+  head.add(hairTop);
+
+  // Contoured Natural Jawline Beard & Curved Mustache
+  const beardGroup = new THREE.Group();
+  const beardCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.094, 0.175, -0.032),
+    new THREE.Vector3(-0.065, 0.108, -0.088),
+    new THREE.Vector3(0, 0.086, -0.114),
+    new THREE.Vector3(0.065, 0.108, -0.088),
+    new THREE.Vector3(0.094, 0.175, -0.032),
+  ]);
+  const beardLine = new THREE.Mesh(new THREE.TubeGeometry(beardCurve, 18, 0.016, 8, false), hairM);
+  const goatee = new THREE.Mesh(new THREE.SphereGeometry(0.032, 12, 10), hairM);
+  goatee.scale.set(1.15, 0.85, 0.65);
+  goatee.position.set(0, 0.106, -0.108);
+  const stacheCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.036, 0.141, -0.114),
+    new THREE.Vector3(-0.014, 0.151, -0.129),
+    new THREE.Vector3(0.014, 0.151, -0.129),
+    new THREE.Vector3(0.036, 0.141, -0.114),
+  ]);
+  const mustache = new THREE.Mesh(new THREE.TubeGeometry(stacheCurve, 12, 0.0068, 8, false), hairM);
+  beardGroup.add(beardLine, goatee, mustache);
+  head.add(beardGroup);
+
+  // Sleek Curved Aviator Sunglasses (Wireframe + Teardrop Smoked Lenses + Temple Arms)
+  const glassesGroup = new THREE.Group();
+  const aviatorShape = new THREE.Shape();
+  aviatorShape.moveTo(-0.024, 0.015);
+  aviatorShape.quadraticCurveTo(0, 0.02, 0.024, 0.014);
+  aviatorShape.quadraticCurveTo(0.028, -0.008, 0.012, -0.02);
+  aviatorShape.quadraticCurveTo(-0.012, -0.024, -0.025, -0.005);
+  aviatorShape.closePath();
+  const aviatorLensGeo = new THREE.ExtrudeGeometry(aviatorShape, { depth: 0.004, bevelEnabled: false });
+  for (const gx of [-0.042, 0.042]) {
+    const lens = new THREE.Mesh(aviatorLensGeo, lensM);
+    lens.position.set(gx, 0.214, -0.132);
+    lens.rotation.y = gx < 0 ? 0.12 : -0.12;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.0024, 8, 22), goldM);
+    rim.scale.set(1.06, 0.82, 1);
+    rim.position.set(gx, 0.213, -0.131);
+    rim.rotation.y = gx < 0 ? 0.12 : -0.12;
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.0018, 0.0018, 0.13, 6), goldM);
+    arm.rotation.x = Math.PI / 2;
+    arm.position.set(gx < 0 ? -0.072 : 0.072, 0.222, -0.068);
+    glassesGroup.add(lens, rim, arm);
+  }
+  const bridgeBar = new THREE.Mesh(new THREE.CylinderGeometry(0.0018, 0.0018, 0.036, 6), goldM);
+  bridgeBar.rotation.z = Math.PI / 2;
+  bridgeBar.position.set(0, 0.226, -0.133);
+  glassesGroup.add(bridgeBar);
+  head.add(glassesGroup);
+
+  // Sculpted Naval Officer Peaked Cap
   const capGroup = new THREE.Group();
-  const capBand = new THREE.Mesh(new THREE.CylinderGeometry(0.148, 0.14, 0.048, 18), dark);
-  capBand.position.set(0, 1.815, 0);
-  const capCrown = new THREE.Mesh(new THREE.CylinderGeometry(0.182, 0.146, 0.08, 18), hatM);
-  capCrown.position.set(0, 1.872, 0.008);
-  const capVisor = new THREE.Mesh(new THREE.CylinderGeometry(0.158, 0.158, 0.022, 16, 1, false, -Math.PI * 0.38, Math.PI * 0.76), dark);
-  capVisor.position.set(0, 1.792, -0.038);
+  const capBand = new THREE.Mesh(new THREE.CylinderGeometry(0.132, 0.124, 0.048, 22), dark);
+  capBand.scale.set(0.94, 1, 1.05);
+  capBand.position.set(0, 0.292, -0.004);
+  const capCrownGeo = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.128, 0.312),
+      new THREE.Vector2(0.158, 0.352),
+      new THREE.Vector2(0.166, 0.382),
+      new THREE.Vector2(0.115, 0.395),
+      new THREE.Vector2(0.0, 0.398),
+    ],
+    22
+  );
+  capCrownGeo.scale(0.95, 1, 1.08);
+  const capCrown = new THREE.Mesh(capCrownGeo, hatM);
+  const capVisor = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.145, 0.145, 0.016, 18, 1, false, -Math.PI * 0.36, Math.PI * 0.72),
+    shoeM
+  );
+  capVisor.position.set(0, 0.268, -0.04);
   capVisor.rotation.x = 0.22;
   capVisor.rotation.y = Math.PI;
-  const capBadge = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.018, 12), goldM);
+  const capCord = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.22, 8), goldM);
+  capCord.rotation.z = Math.PI / 2;
+  capCord.position.set(0, 0.275, -0.128);
+  const capBadge = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.014, 14), goldM);
   capBadge.rotation.x = Math.PI / 2;
-  capBadge.position.set(0, 1.832, -0.152);
-  capGroup.add(capBand, capCrown, capVisor, capBadge);
+  capBadge.position.set(0, 0.315, -0.138);
+  capGroup.add(capBand, capCrown, capVisor, capCord, capBadge);
   capGroup.visible = false;
+  head.add(capGroup);
 
-  playerModel.add(
-    legL,
-    legR,
-    pelvis,
-    belt,
-    buckle,
-    chest,
-    shoulderCap,
-    neckV,
-    anchorCrest,
-    nameTag,
-    nameTagTrim,
-    armL,
-    armR,
-    neck,
-    cranium,
-    jaw,
-    nose,
-    hairBack,
-    hairTop,
-    beardGroup,
-    glassesGroup,
-    capGroup
-  );
+  playerModel.add(legL, legR, torso);
   playerModel.visible = false;
   scene.add(playerModel);
 
@@ -2266,7 +2843,22 @@ export function buildCaptainModel(scene: THREE.Scene) {
     }
   };
 
-  return { playerModel, legL, legR, armL, armR, applyCharacterPreset };
+  return {
+    playerModel,
+    legL,
+    legR,
+    kneeL,
+    kneeR,
+    armL,
+    armR,
+    forearmL,
+    forearmR,
+    torso,
+    head,
+    eyelidL,
+    eyelidR,
+    applyCharacterPreset,
+  };
 }
 
 /* ---------- Large, Hyper-Realistic, Colorful AI Ships + Animated Deck Cranes + Port Loading/Unloading + Zero-Collision Discipline ---------- */
@@ -2342,6 +2934,8 @@ interface BuildCrewOpts {
   stationary?: boolean;
   castShadow?: boolean;
   dirtSpots?: DeckDirtSpot[];
+  wheelPos?: [number, number, number];
+  wheelRadius?: number;
 }
 
 function buildCrewActor(opts: BuildCrewOpts): CrewActor {
@@ -2359,6 +2953,8 @@ function buildCrewActor(opts: BuildCrewOpts): CrewActor {
     stationary = false,
     castShadow = false,
     dirtSpots,
+    wheelPos,
+    wheelRadius,
   } = opts;
 
   const root = new THREE.Group();
@@ -2483,21 +3079,31 @@ function buildCrewActor(opts: BuildCrewOpts): CrewActor {
   const buildArm = (sx: number): { shoulder: THREE.Group; forearm: THREE.Group } => {
     const shoulder = new THREE.Group();
     shoulder.position.set(sx, 0.55, 0);
-    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.056, 0.21, 10), shirtM);
-    upper.position.set(0, -0.11, 0);
+    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.056, 0.23, 10), shirtM);
+    upper.position.set(0, -0.115, 0);
     upper.castShadow = castShadow;
     shoulder.add(upper);
 
     const forearm = new THREE.Group();
-    forearm.position.set(0, -0.22, 0);
+    forearm.position.set(0, -0.23, 0);
     shoulder.add(forearm);
     const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.038, 0.22, 10), skinM);
     lower.position.set(0, -0.11, 0);
     lower.castShadow = castShadow;
     forearm.add(lower);
-    const hand = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.078, 0.064), skinM);
-    hand.position.set(0, -0.24, -0.01);
+
+    // Sculpted gripping palm + curled fingers + thumb so hands visibly clasp helm wheel & levers
+    const hand = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.068, 0.056), skinM);
+    hand.position.set(0, -0.235, -0.012);
     forearm.add(hand);
+    const fingers = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.034, 0.046), skinM);
+    fingers.position.set(0, -0.27, -0.03);
+    fingers.rotation.x = 0.72;
+    forearm.add(fingers);
+    const thumb = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.038, 0.024), skinM);
+    thumb.position.set(sx < 0 ? 0.024 : -0.024, -0.238, -0.034);
+    thumb.rotation.x = 0.35;
+    forearm.add(thumb);
 
     torso.add(shoulder);
     return { shoulder, forearm };
@@ -2634,7 +3240,100 @@ function buildCrewActor(opts: BuildCrewOpts): CrewActor {
     baseRotY,
     stationary,
     dirtSpots,
+    wheelPos,
+    wheelRadius,
+    gripPhaseL: Math.PI,
+    gripPhaseR: 0,
+    steerBlend: 1,
   };
+}
+
+// Module-level Zero-GC Scratch Math for Analytical 2-Bone Steering Arm IK
+const _ikRootM = new THREE.Matrix4();
+const _ikTorsoM = new THREE.Matrix4();
+const _ikTorsoInvM = new THREE.Matrix4();
+const _ikTargetT = new THREE.Vector3();
+const _ikShoulderT = new THREE.Vector3();
+const _ikDiff = new THREE.Vector3();
+const _ikUnit = new THREE.Vector3();
+const _ikPole = new THREE.Vector3();
+const _ikPoleOrtho = new THREE.Vector3();
+const _ikUpper = new THREE.Vector3();
+const _ikFore = new THREE.Vector3();
+const _ikAxX = new THREE.Vector3();
+const _ikAxY = new THREE.Vector3();
+const _ikAxZ = new THREE.Vector3();
+const _ikRotM = new THREE.Matrix4();
+const _ikQuat = new THREE.Quaternion();
+
+const CREW_UPPER_LEN = 0.23;
+const CREW_FORE_LEN = 0.245;
+
+function solveArmIK(
+  shoulder: THREE.Group,
+  forearm: THREE.Group,
+  sx: number,
+  targetShipX: number,
+  targetShipY: number,
+  targetShipZ: number,
+  invTorsoMatrix: THREE.Matrix4
+): void {
+  _ikTargetT.set(targetShipX, targetShipY, targetShipZ).applyMatrix4(invTorsoMatrix);
+  _ikShoulderT.set(sx, 0.55, 0);
+  _ikDiff.subVectors(_ikTargetT, _ikShoulderT);
+  const rawDist = _ikDiff.length();
+  if (rawDist < 1e-4) return;
+  const minD = 0.09;
+  const maxD = CREW_UPPER_LEN + CREW_FORE_LEN - 0.008;
+  const d = Math.max(minD, Math.min(maxD, rawDist));
+  _ikUnit.copy(_ikDiff).multiplyScalar(1 / rawDist);
+
+  // Anatomical elbow pole vector: points outward, downward, and aft (+Z) away from wheel
+  _ikPole.set(sx * 1.4, -0.52, 0.92).normalize();
+  const dotP = _ikPole.dot(_ikUnit);
+  _ikPoleOrtho.copy(_ikPole).addScaledVector(_ikUnit, -dotP);
+  if (_ikPoleOrtho.lengthSq() < 1e-5) {
+    _ikPoleOrtho.set(sx < 0 ? -1 : 1, -0.2, 0.7).normalize();
+    _ikPoleOrtho.addScaledVector(_ikUnit, -_ikPoleOrtho.dot(_ikUnit));
+  }
+  _ikPoleOrtho.normalize();
+
+  const l1Sq = CREW_UPPER_LEN * CREW_UPPER_LEN;
+  const l2Sq = CREW_FORE_LEN * CREW_FORE_LEN;
+  const cosAlpha = Math.max(-1, Math.min(1, (l1Sq + d * d - l2Sq) / (2 * CREW_UPPER_LEN * d)));
+  const sinAlpha = Math.sqrt(Math.max(0, 1 - cosAlpha * cosAlpha));
+  const cosElbow = Math.max(-1, Math.min(1, (l1Sq + l2Sq - d * d) / (2 * CREW_UPPER_LEN * CREW_FORE_LEN)));
+  const elbowBend = Math.PI - Math.acos(cosElbow);
+
+  _ikUpper.copy(_ikUnit).multiplyScalar(cosAlpha).addScaledVector(_ikPoleOrtho, sinAlpha).normalize();
+  // Direction from elbow to hand target in torso space
+  _ikFore.copy(_ikUnit).multiplyScalar(d).addScaledVector(_ikUpper, -CREW_UPPER_LEN);
+  if (_ikFore.lengthSq() > 1e-6) {
+    _ikFore.normalize();
+  } else {
+    _ikFore.copy(_ikUnit);
+  }
+
+  // Local shoulder basis: -Y points along upper arm, +Z points opposite elbow-flex direction
+  _ikAxY.copy(_ikUpper).negate();
+  _ikAxZ.copy(_ikFore).negate();
+  _ikAxZ.addScaledVector(_ikAxY, -_ikAxZ.dot(_ikAxY));
+  if (_ikAxZ.lengthSq() < 1e-5) {
+    _ikAxZ.copy(_ikPoleOrtho);
+  } else {
+    _ikAxZ.normalize();
+  }
+  _ikAxX.crossVectors(_ikAxY, _ikAxZ).normalize();
+  _ikAxZ.crossVectors(_ikAxX, _ikAxY).normalize();
+
+  _ikRotM.makeBasis(_ikAxX, _ikAxY, _ikAxZ);
+  _ikQuat.setFromRotationMatrix(_ikRotM);
+  shoulder.rotation.setFromQuaternion(_ikQuat);
+  forearm.rotation.set(Math.max(0.08, Math.min(2.25, elbowBend)), 0, 0);
+}
+
+function wrapAngleRad(a: number): number {
+  return Math.atan2(Math.sin(a), Math.cos(a));
 }
 
 export function animateCrewActors(
@@ -2648,10 +3347,12 @@ export function animateCrewActors(
   engOrderDir: 1 | -1 = 1,
   hornTimer = 0,
   throttleTimer = 0,
-  vhfTimer = 0
+  vhfTimer = 0,
+  speedAbs = 0,
+  isControlActive = false
 ): void {
   const safeDt = Math.min(0.05, Math.max(0.001, dt));
-  const lerpK = Math.min(1, safeDt * 10);
+  const lerpK = Math.min(1, safeDt * 11);
 
   for (let i = 0; i < actors.length; i++) {
     const act = actors[i];
@@ -2660,15 +3361,21 @@ export function animateCrewActors(
     if (act.wpIdx === undefined) {
       const n = act.waypoints?.length ?? 0;
       if (n >= 2 && act.waypoints) {
-        const startIdx = Math.floor(Math.abs(act.phase) * 1.7) % n;
+        const startIdx = act.task === 'steer' || act.task === 'engineer' ? 0 : Math.floor(Math.abs(act.phase) * 1.7) % n;
         act.wpIdx = startIdx;
         const p0 = act.waypoints[startIdx];
         act.root.position.set(p0[0], p0[1], p0[2]);
         const pNext = act.waypoints[(startIdx + 1) % n];
         const dx0 = pNext[0] - p0[0];
         const dz0 = pNext[2] - p0[2];
-        act.curYaw = Math.hypot(dx0, dz0) > 0.05 ? Math.atan2(-dx0, -dz0) : act.baseRotY;
-        act.dwellTimer = act.task === 'mop' ? 0 : (Math.abs(act.phase) * 0.85) % 1.4;
+        act.curYaw =
+          act.task === 'steer' || act.task === 'engineer'
+            ? act.baseRotY
+            : Math.hypot(dx0, dz0) > 0.05
+            ? Math.atan2(-dx0, -dz0)
+            : act.baseRotY;
+        act.dwellTimer =
+          act.task === 'steer' ? 5.0 : act.task === 'engineer' ? 2.4 : act.task === 'mop' ? 0 : (Math.abs(act.phase) * 0.85) % 1.4;
       } else {
         act.wpIdx = 0;
         act.curYaw = act.baseRotY;
@@ -2682,7 +3389,78 @@ export function animateCrewActors(
     let climbDir = 0;
     let targetYaw = act.baseRotY;
 
-    if (!act.stationary && act.waypoints && act.waypoints.length >= 2) {
+    // 3F Bridge Officer override: return smoothly to Helm Station [0, 11.0, 13.64] whenever ship drives or controls engage
+    const steerOverride =
+      act.task === 'steer' &&
+      !act.stationary &&
+      (speedAbs > 0.25 ||
+        isControlActive ||
+        Math.abs(helmYaw) > 0.04 ||
+        hornTimer > 0 ||
+        throttleTimer > 0 ||
+        engOrderTimer > 0 ||
+        vhfTimer > 0);
+    const engOverride = act.task === 'engineer' && !act.stationary && engOrderTimer > 0;
+
+    let atHelmWheel = act.task === 'steer' && !!act.stationary;
+
+    if (steerOverride && act.waypoints && act.waypoints.length >= 1) {
+      const home = act.waypoints[0];
+      const px = act.root.position.x;
+      const pz = act.root.position.z;
+      const distHome = Math.hypot(home[0] - px, home[2] - pz);
+      if (distHome > 0.1) {
+        // Route safely through open Bridge Wing doorways (|x|=5.5, z=12.3) if standing outside on Wing
+        let tx = home[0];
+        let tz = home[2];
+        if (Math.abs(px) > 5.35) {
+          const sideSign = px < 0 ? -1 : 1;
+          tx = sideSign * 5.2;
+          tz = 12.3;
+        }
+        const dx = tx - px;
+        const dz = tz - pz;
+        const dSeg = Math.hypot(dx, dz);
+        targetYaw = dSeg > 0.04 ? Math.atan2(-dx, -dz) : act.baseRotY;
+        const step = Math.min(dSeg, 2.35 * safeDt);
+        if (dSeg > 1e-4) {
+          act.root.position.x += (dx / dSeg) * step;
+          act.root.position.z += (dz / dSeg) * step;
+        }
+        act.root.position.y = home[1];
+        act.wpIdx = 0;
+        act.dwellTimer = 3.5;
+        walking = true;
+        act.stridePhase = (act.stridePhase ?? 0) + step * 3.8;
+      } else {
+        act.root.position.set(home[0], home[1], home[2]);
+        act.wpIdx = 0;
+        act.dwellTimer = Math.max(act.dwellTimer ?? 0, 2.8);
+        targetYaw = act.baseRotY;
+        atHelmWheel = true;
+      }
+    } else if (engOverride && act.waypoints && act.waypoints.length >= 1) {
+      const home = act.waypoints[0];
+      const px = act.root.position.x;
+      const pz = act.root.position.z;
+      const dx = home[0] - px;
+      const dz = home[2] - pz;
+      const d = Math.hypot(dx, dz);
+      if (d > 0.12) {
+        targetYaw = Math.atan2(-dx, -dz);
+        const step = Math.min(d, 2.4 * safeDt);
+        act.root.position.x += (dx / d) * step;
+        act.root.position.z += (dz / d) * step;
+        act.root.position.y = home[1];
+        act.wpIdx = 0;
+        walking = true;
+        act.stridePhase = (act.stridePhase ?? 0) + step * 3.8;
+      } else {
+        act.root.position.set(home[0], home[1], home[2]);
+        act.wpIdx = 0;
+        targetYaw = act.baseRotY;
+      }
+    } else if (!act.stationary && act.waypoints && act.waypoints.length >= 2) {
       const pts = act.waypoints;
       const nextIdx = (act.wpIdx + 1) % pts.length;
       const pB = pts[nextIdx];
@@ -2694,7 +3472,22 @@ export function animateCrewActors(
 
       if ((act.dwellTimer ?? 0) > 0) {
         act.dwellTimer = (act.dwellTimer ?? 0) - safeDt;
-        targetYaw = act.curYaw ?? act.baseRotY;
+        if (act.task === 'steer' && act.wpIdx === 0) {
+          targetYaw = 0;
+          atHelmWheel = true;
+        } else if (act.task === 'steer' && (act.wpIdx === 1 || act.wpIdx === 8)) {
+          targetYaw = 0; // Face forward bridge console panels
+        } else if (act.task === 'steer' && (act.wpIdx === 4 || act.wpIdx === 11)) {
+          targetYaw = act.root.position.x < 0 ? Math.PI * 0.45 : -Math.PI * 0.45; // Look out river from bridge wing
+        } else if (act.task === 'steer' && act.wpIdx === 7) {
+          targetYaw = Math.PI; // Look at 4-channel CCTV monitor
+        } else if (act.task === 'engineer' && act.wpIdx === 0) {
+          targetYaw = 0; // Face gearbox pedestal
+        } else if (act.task === 'engineer') {
+          targetYaw = -Math.PI * 0.5; // Face diesel engine block
+        } else {
+          targetYaw = act.curYaw ?? act.baseRotY;
+        }
       } else if (dist < 0.11 && Math.abs(dy) < 0.14) {
         act.root.position.set(pB[0], pB[1], pB[2]);
         act.wpIdx = nextIdx;
@@ -2703,7 +3496,20 @@ export function animateCrewActors(
         const stairPrev = Math.abs(pB[1] - pts[(nextIdx - 1 + pts.length) % pts.length][1]) > 0.12;
         const stairNext = Math.abs(pAfter[1] - pB[1]) > 0.12;
 
-        if (stairPrev || stairNext || act.task === 'mop') {
+        if (act.task === 'steer') {
+          if (nextIdx === 0) {
+            act.dwellTimer = 5.5;
+            atHelmWheel = true;
+          } else if (nextIdx === 1 || nextIdx === 7 || nextIdx === 8) {
+            act.dwellTimer = 2.0; // Operate/check console switches & CCTV
+          } else if (nextIdx === 4 || nextIdx === 11) {
+            act.dwellTimer = 2.1; // Wing lookout scan
+          } else {
+            act.dwellTimer = 0.08; // Pass smoothly through wing doorways & turns
+          }
+        } else if (act.task === 'engineer') {
+          act.dwellTimer = 2.2;
+        } else if (stairPrev || stairNext || act.task === 'mop') {
           act.dwellTimer = 0;
         } else if (act.task === 'wipe') {
           let nearDirty = false;
@@ -2728,7 +3534,10 @@ export function animateCrewActors(
       } else {
         const moveYaw = dist > 0.04 ? Math.atan2(-dx, -dz) : (act.curYaw ?? act.baseRotY);
         targetYaw = moveYaw;
-        const turnErr = Math.atan2(Math.sin(moveYaw - (act.curYaw ?? act.baseRotY)), Math.cos(moveYaw - (act.curYaw ?? act.baseRotY)));
+        const turnErr = Math.atan2(
+          Math.sin(moveYaw - (act.curYaw ?? act.baseRotY)),
+          Math.cos(moveYaw - (act.curYaw ?? act.baseRotY))
+        );
         const turnScale = Math.abs(turnErr) > 0.35 ? Math.max(0.45, Math.cos(turnErr * 0.5)) : 1.0;
 
         const baseWalk = Math.max(1.45, Math.min(2.35, act.speed * 6.5));
@@ -2769,7 +3578,7 @@ export function animateCrewActors(
     // Smooth responsive yaw turning while walking cleanly around corners
     const curY = act.curYaw ?? act.baseRotY;
     const yawErr = Math.atan2(Math.sin(targetYaw - curY), Math.cos(targetYaw - curY));
-    const maxYawRate = (climbing ? 12.0 : walking ? 10.5 : 6.4) * safeDt;
+    const maxYawRate = (climbing ? 12.0 : walking ? 10.5 : atHelmWheel ? 8.5 : 6.4) * safeDt;
     const nextYaw = curY + Math.max(-maxYawRate, Math.min(maxYawRate, yawErr * Math.min(1, safeDt * 12.5)));
     act.curYaw = nextYaw;
     act.root.rotation.y = nextYaw;
@@ -2804,11 +3613,13 @@ export function animateCrewActors(
       act.torso.position.y += (0.84 - act.torso.position.y) * lerpK;
     }
 
-    // Target arm/torso/head posture (+X rotates hanging arms FORWARD -Z, -X tilts torso/head FORWARD)
+    // Target torso/head/arm posture
     let tArmL = 0.12;
     let tArmR = 0.12;
     let tArmLY = 0;
     let tArmRY = 0;
+    let tArmLZ = 0;
+    let tArmRZ = 0;
     let tForeL = 0.32;
     let tForeR = 0.32;
     let tTorsoX = 0;
@@ -2816,45 +3627,47 @@ export function animateCrewActors(
     let tTorsoZ = 0;
     let tHeadX = 0;
     let tHeadY = 0;
-
-    let tArmLZ = 0;
-    let tArmRZ = 0;
+    let useSteerIK = false;
 
     if (act.task === 'steer') {
-      const gripAng = Math.sin(helmYaw) * 0.72;
-      tArmL = 1.04 - gripAng * 0.34;
-      tArmR = 1.04 + gripAng * 0.34;
-      tArmLY = -0.12 + Math.cos(helmYaw) * 0.08;
-      tArmRY = 0.12 - Math.cos(helmYaw) * 0.08;
-      tArmLZ = -gripAng * 0.26;
-      tArmRZ = -gripAng * 0.26;
-      tForeL = 0.36 - gripAng * 0.24;
-      tForeR = 0.36 + gripAng * 0.24;
-      tTorsoX = -0.05;
-      tTorsoZ = Math.sin(t * 1.1) * 0.02;
-      tHeadY = Math.sin(t * 0.65) * 0.24;
-
-      if (vhfTimer > 0) {
-        tArmR = 1.64;
-        tArmRY = -0.42;
-        tArmRZ = 0.18;
-        tForeR = 1.18;
-        tHeadY = 0.22;
-      } else if (hornTimer > 0) {
-        tArmL = 1.34;
-        tArmLY = -0.26;
-        tForeL = 0.18;
-        tTorsoX = -0.10;
-      } else if (throttleTimer > 0) {
-        tArmL = 1.24;
-        tArmLY = -0.34;
-        tForeL = 0.24;
-        tTorsoX = -0.09;
-      } else if (engOrderTimer > 0) {
-        tArmR = 1.18;
-        tArmRY = 0.36;
-        tForeR = 0.22;
-        tTorsoY = -0.18;
+      if (atHelmWheel && !walking && act.wheelPos) {
+        useSteerIK = true;
+        tTorsoX = -0.11;
+        tTorsoY = engOrderTimer > 0 ? -0.16 : throttleTimer > 0 ? 0.16 : Math.sin(t * 0.8) * 0.02;
+        tTorsoZ = Math.sin(t * 1.1) * 0.015;
+        tHeadX = -0.04;
+        tHeadY = engOrderTimer > 0 ? -0.24 : throttleTimer > 0 ? 0.22 : vhfTimer > 0 ? 0.2 : Math.sin(t * 0.6) * 0.22;
+      } else if (walking) {
+        tArmL = -sinS * 0.4 + 0.12;
+        tArmR = sinS * 0.4 + 0.12;
+        tForeL = 0.34 + Math.max(0, -sinS) * 0.2;
+        tForeR = 0.34 + Math.max(0, sinS) * 0.2;
+        tTorsoX = -0.03;
+        tHeadY = Math.sin(t * 0.8) * 0.18;
+      } else if (act.wpIdx === 1 || act.wpIdx === 8) {
+        // Inspecting & pressing switches on 3F Bridge Console
+        const pressWave = Math.sin(t * 3.8);
+        tArmL = 0.96 + Math.max(0, pressWave) * 0.22;
+        tForeL = 0.28;
+        tArmR = 0.92 + Math.max(0, -pressWave) * 0.22;
+        tForeR = 0.3;
+        tTorsoX = -0.1;
+        tHeadX = -0.22;
+        tHeadY = Math.sin(t * 1.4) * 0.26;
+      } else if (act.wpIdx === 4 || act.wpIdx === 11) {
+        // Bridge Wing lookout holding binoculars/radio & scanning river
+        tArmR = 1.48;
+        tArmRY = -0.32;
+        tForeR = 1.12;
+        tArmL = 0.26;
+        tForeL = 0.38;
+        tHeadY = Math.sin(t * 0.7) * 0.46;
+      } else {
+        tArmL = 0.16;
+        tArmR = 0.2;
+        tForeL = 0.34;
+        tForeR = 0.38;
+        tHeadY = Math.sin(t * 0.9) * 0.3;
       }
     } else if (act.task === 'mop') {
       const sweepBoost = scrubbingSpot ? 1.35 : 1.0;
@@ -2882,10 +3695,10 @@ export function animateCrewActors(
         tHeadX = -0.08;
         tHeadY = Math.sin(t * 0.9) * 0.14;
       } else {
-        tArmR = 0.44 + (walking ? sinS * 0.14 : 0);
+        tArmR = 0.44 + sinS * 0.14;
         tForeR = 0.46;
-        tArmL = walking ? -sinS * 0.34 + 0.12 : 0.14;
-        tForeL = 0.34 + (walking ? Math.max(0, -sinS) * 0.18 : 0);
+        tArmL = -sinS * 0.34 + 0.12;
+        tForeL = 0.34 + Math.max(0, -sinS) * 0.18;
         tTorsoX = -0.03;
         tHeadY = Math.sin(t * 0.7) * 0.15;
       }
@@ -2900,7 +3713,7 @@ export function animateCrewActors(
         tHeadX = -0.22 + Math.sin(t * 1.3) * 0.08;
         tHeadY = Math.sin(t * 1.0) * 0.32;
       } else {
-        tArmR = 0.28 + (walking ? sinS * 0.18 : 0);
+        tArmR = 0.28 + sinS * 0.18;
         tForeR = 0.38;
         tHeadX = -0.04;
         tHeadY = Math.sin(t * 0.8) * 0.16;
@@ -2920,10 +3733,10 @@ export function animateCrewActors(
         tTorsoX = -0.02;
         tHeadY = Math.sin(t * 0.9) * 0.44;
       } else {
-        tArmL = walking ? -sinS * (climbing ? 0.28 : 0.38) + 0.14 : 0.12;
-        tArmR = walking ? sinS * (climbing ? 0.28 : 0.38) + 0.14 : 0.12;
-        tForeL = 0.36 + (walking ? Math.max(0, -sinS) * 0.18 : 0);
-        tForeR = 0.36 + (walking ? Math.max(0, sinS) * 0.18 : 0);
+        tArmL = -sinS * (climbing ? 0.28 : 0.38) + 0.14;
+        tArmR = sinS * (climbing ? 0.28 : 0.38) + 0.14;
+        tForeL = 0.36 + Math.max(0, -sinS) * 0.18;
+        tForeR = 0.36 + Math.max(0, sinS) * 0.18;
         tTorsoX = climbing ? (climbDir > 0 ? -0.1 : 0.03) : -0.03;
         tHeadX = climbing ? (climbDir > 0 ? 0.08 : -0.14) : 0;
         tHeadY = climbing ? Math.sin(t * 0.5) * 0.12 : Math.sin(t * 0.85) * 0.24;
@@ -2951,7 +3764,14 @@ export function animateCrewActors(
       tHeadY = Math.sin(t * 0.75) * 0.42;
       tTorsoZ = Math.sin(t * 1.2) * 0.02;
     } else if (act.task === 'engineer') {
-      if (engOrderTimer > 0) {
+      if (walking) {
+        tArmL = -sinS * 0.38 + 0.14;
+        tArmR = sinS * 0.38 + 0.14;
+        tForeL = 0.36 + Math.max(0, -sinS) * 0.16;
+        tForeR = 0.36 + Math.max(0, sinS) * 0.16;
+        tTorsoX = -0.03;
+        tHeadY = Math.sin(t * 0.8) * 0.2;
+      } else if (engOrderTimer > 0) {
         if (engOrderDir > 0) {
           tArmR = 2.02;
           tForeR = 0.22;
@@ -2970,27 +3790,99 @@ export function animateCrewActors(
           tHeadY = -0.05;
         }
       } else {
-        tArmL = 0.24;
-        tArmR = 0.32;
-        tForeL = 0.42;
-        tForeR = 0.48;
-        tHeadY = Math.sin(t * 0.85) * 0.45;
+        const checkOsc = Math.sin(t * 2.4);
+        tArmL = 0.48 + checkOsc * 0.12;
+        tArmR = 0.58 - checkOsc * 0.14;
+        tForeL = 0.52;
+        tForeR = 0.56;
+        tTorsoX = -0.06;
+        tHeadX = -0.1;
+        tHeadY = Math.sin(t * 0.85) * 0.36;
       }
     }
 
-    act.armL.rotation.x += (tArmL - act.armL.rotation.x) * lerpK;
-    act.armR.rotation.x += (tArmR - act.armR.rotation.x) * lerpK;
-    act.armL.rotation.y += (tArmLY - act.armL.rotation.y) * lerpK;
-    act.armR.rotation.y += (tArmRY - act.armR.rotation.y) * lerpK;
-    act.armL.rotation.z += (tArmLZ - act.armL.rotation.z) * lerpK;
-    act.armR.rotation.z += (tArmRZ - act.armR.rotation.z) * lerpK;
-    act.forearmL.rotation.x += (tForeL - act.forearmL.rotation.x) * lerpK;
-    act.forearmR.rotation.x += (tForeR - act.forearmR.rotation.x) * lerpK;
     act.torso.rotation.x += (tTorsoX - act.torso.rotation.x) * lerpK;
     act.torso.rotation.y += (tTorsoY - act.torso.rotation.y) * lerpK;
     act.torso.rotation.z += (tTorsoZ - act.torso.rotation.z) * lerpK;
     act.head.rotation.x += (tHeadX - act.head.rotation.x) * lerpK;
     act.head.rotation.y += (tHeadY - act.head.rotation.y) * lerpK;
+
+    if (useSteerIK && act.wheelPos) {
+      // Exact Zero-GC 2-Bone Arm IK locking Helmsman's hands physically onto spinning Steering Wheel Rim!
+      _ikRootM.makeRotationFromEuler(act.root.rotation).setPosition(act.root.position);
+      _ikTorsoM.makeRotationFromEuler(act.torso.rotation).setPosition(act.torso.position);
+      _ikTorsoInvM.multiplyMatrices(_ikRootM, _ikTorsoM).invert();
+
+      const wx = act.wheelPos[0];
+      const wy = act.wheelPos[1];
+      const wz = act.wheelPos[2];
+      const wr = act.wheelRadius ?? 0.4;
+
+      // Wheel spins around +Z with helmYaw; lock hands onto rim with smooth hand-over-hand re-grip during deep turns
+      const span = 1.28; // +-0.64 rad before re-gripping along rim
+      const localL = Math.abs(helmYaw) <= 0.64 ? helmYaw : (((helmYaw + 0.64) % span) + span) % span - 0.64;
+      const localR =
+        Math.abs(helmYaw) <= 0.64
+          ? helmYaw
+          : (((helmYaw + span * 0.5 + 0.64) % span) + span) % span - 0.64;
+
+      const goalAngL = Math.PI + localL;
+      const goalAngR = localR;
+      const prevL = act.gripPhaseL ?? Math.PI;
+      const prevR = act.gripPhaseR ?? 0;
+      const stepL = wrapAngleRad(goalAngL - prevL);
+      const stepR = wrapAngleRad(goalAngR - prevR);
+      const smK = Math.min(1, safeDt * 18);
+      const curAngL = prevL + stepL * smK;
+      const curAngR = prevR + stepR * smK;
+      act.gripPhaseL = curAngL;
+      act.gripPhaseR = curAngR;
+
+      // Subtle re-grip lift off the wheel surface while shifting hand position
+      const liftL = Math.min(0.06, Math.max(0, Math.abs(stepL) - 0.25) * 0.08);
+      const liftR = Math.min(0.06, Math.max(0, Math.abs(stepR) - 0.25) * 0.08);
+
+      // Default targets: exact 3D points on the rotating mahogany wheel rim
+      let lx = wx + Math.cos(curAngL) * wr;
+      let ly = wy + Math.sin(curAngL) * wr;
+      let lz = wz + liftL;
+      let rx = wx + Math.cos(curAngR) * wr;
+      let ry = wy + Math.sin(curAngR) * wr;
+      let rz = wz + liftR;
+
+      // Interactive Bridge Control Reaches while staying engaged at helm!
+      if (hornTimer > 0) {
+        lx = -0.62;
+        ly = 12.16;
+        lz = 12.48;
+      } else if (throttleTimer > 0) {
+        lx = -0.65;
+        ly = 12.45;
+        lz = 12.45;
+      }
+      if (vhfTimer > 0) {
+        // Bring right hand + VHF radio up near right ear
+        rx = act.root.position.x + 0.16;
+        ry = 12.56;
+        rz = act.root.position.z - 0.16;
+      } else if (engOrderTimer > 0) {
+        rx = 0.64;
+        ry = 12.52;
+        rz = 13.06;
+      }
+
+      solveArmIK(act.armL, act.forearmL, -0.255, lx, ly, lz, _ikTorsoInvM);
+      solveArmIK(act.armR, act.forearmR, 0.255, rx, ry, rz, _ikTorsoInvM);
+    } else {
+      act.armL.rotation.x += (tArmL - act.armL.rotation.x) * lerpK;
+      act.armR.rotation.x += (tArmR - act.armR.rotation.x) * lerpK;
+      act.armL.rotation.y += (tArmLY - act.armL.rotation.y) * lerpK;
+      act.armR.rotation.y += (tArmRY - act.armR.rotation.y) * lerpK;
+      act.armL.rotation.z += (tArmLZ - act.armL.rotation.z) * lerpK;
+      act.armR.rotation.z += (tArmRZ - act.armR.rotation.z) * lerpK;
+      act.forearmL.rotation.x += (tForeL - act.forearmL.rotation.x) * lerpK;
+      act.forearmR.rotation.x += (tForeR - act.forearmR.rotation.x) * lerpK;
+    }
   }
 }
 
@@ -3378,8 +4270,10 @@ export function createDetailedAIVessel(
     hatType: 'captain',
     stationary: true,
     phase: idx * 0.7,
+    wheelPos: [0, bridgeFloorY + 1.02, helmZ - 0.05],
+    wheelRadius: 0.44,
   });
-  aiCaptain.root.position.set(0, bridgeFloorY, helmZ + 0.46);
+  aiCaptain.root.position.set(0, bridgeFloorY, helmZ + 0.32);
   g.add(aiCaptain.root);
   crewActors.push(aiCaptain);
 

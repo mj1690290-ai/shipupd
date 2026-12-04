@@ -213,6 +213,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ adminEmail, on
                       maxLength={24}
                       value={configForm.bkashNumber}
                       onChange={(e) => setConfigForm((prev) => ({ ...prev, bkashNumber: e.target.value }))}
+                      placeholder="01931269336"
                       className="w-full px-3 py-2 rounded-lg bg-[#081222] border border-slate-600 focus:border-pink-400 outline-none text-sm font-mono"
                     />
                   </div>
@@ -223,6 +224,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ adminEmail, on
                       maxLength={24}
                       value={configForm.nagadNumber}
                       onChange={(e) => setConfigForm((prev) => ({ ...prev, nagadNumber: e.target.value }))}
+                      placeholder="01931269336"
                       className="w-full px-3 py-2 rounded-lg bg-[#081222] border border-slate-600 focus:border-orange-400 outline-none text-sm font-mono"
                     />
                   </div>

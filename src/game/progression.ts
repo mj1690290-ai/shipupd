@@ -838,7 +838,15 @@ export function loadPlayerProfile(): PlayerProfile {
           : [],
       },
       socialRewards: { ...def.socialRewards, ...(parsed.socialRewards || {}) },
-      settings: { ...def.settings, ...(parsed.settings || {}) },
+      settings: {
+        ...def.settings,
+        ...(parsed.settings || {}),
+        graphicsQuality:
+          parsed.settings?.graphicsQuality === 'hd' || parsed.settings?.graphicsQuality === 'ultra90'
+            ? parsed.settings.graphicsQuality
+            : 'ultra90',
+        msaaEnabled: parsed.settings?.msaaEnabled !== undefined ? parsed.settings.msaaEnabled : true,
+      },
       unlockedShips,
       customShipColors:
         parsed.customShipColors && typeof parsed.customShipColors === 'object' ? parsed.customShipColors : {},

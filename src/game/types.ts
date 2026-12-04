@@ -117,6 +117,11 @@ export interface CrewActor {
   stridePhase?: number;
   curYaw?: number;
   dirtSpots?: DeckDirtSpot[];
+  wheelPos?: [number, number, number];
+  wheelRadius?: number;
+  gripPhaseL?: number;
+  gripPhaseR?: number;
+  steerBlend?: number;
 }
 
 export interface WakeShaderUniforms {
@@ -261,6 +266,7 @@ export interface GameHUDState {
   contextActionActive: boolean;
   canSprint: boolean;
   sprintActive: boolean;
+  sprintLocked: boolean;
   vhfMessage?: string;
   portsInfo: PortDistanceInfo[];
   contextLost: boolean;
